@@ -265,7 +265,8 @@ def test_stats_include_prefecture_wide_rows(tmp_path: Path) -> None:
 
 def test_inactive_rows_pruned_after_retention(tmp_path: Path) -> None:
     data, work = tmp_path / "data", tmp_path / "work"
-    merge_day(data, write_snapshot(work, D0, [listing("A"), listing("B")]))
+    first = {**listing("A"), "built_ym": "2016-12", "walk_min": "8"}
+    merge_day(data, write_snapshot(work, D0, [first, listing("B")]))
     _run_days(data, work, range(1, 16))
     assert "A" in table(data)
     later = D0 + timedelta(days=15 + 91)
@@ -277,6 +278,7 @@ def test_inactive_rows_pruned_after_retention(tmp_path: Path) -> None:
         ("A", D0.isoformat(), D0.isoformat())
     ]
     assert archived[0]["address"] == "東京都世田谷区三宿1"
+    assert (archived[0]["built_ym"], archived[0]["walk_min"]) == ("2016-12", "8")
     merge_day(data, write_snapshot(work, later, [listing("B")]))  # re-merge: no duplicate
     assert len(read_rows(data / "archive" / f"{later.year}.csv")) == 1
 

@@ -69,6 +69,8 @@ ARCHIVE_FIELDS = [
     "price_max",
     "area_min",
     "area_max",
+    "built_ym",
+    "walk_min",
     "first_seen",
     "last_seen",
     "delisted_on",

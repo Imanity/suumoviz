@@ -25,7 +25,7 @@ import { formatCount, formatMetric, formatMetricShort, metricUnit } from '../for
 import { type Areas, type BBox, displayName } from '../geo'
 
 // Sequential blue, light → dark (steps 100…700): a choropleth may use the full range.
-export const RAMP = ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b']
+export const RAMP = ['#d6ece4', '#acd5c9', '#7fbfaf', '#50a593', '#2d897b', '#17685f', '#104a46']
 const NONE = 'rgba(0,0,0,0)'
 
 const GSI_ATTRIBUTION =
@@ -94,6 +94,7 @@ export function MapView(props: Props) {
   const { areas, level, table, metric, stops, minSample, selected, focus, onSelect, onView } = props
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
+  const popupRef = useRef<Popup | null>(null)
   const [ready, setReady] = useState(false)
   // event handlers are bound once; read the latest props through refs
   const latest = useRef({ table, metric, level, minSample, onSelect, onView })
@@ -127,11 +128,20 @@ export function MapView(props: Props) {
     map.touchZoomRotate.disableRotation()
     map.addControl(new AttributionControl({ compact: false }), 'bottom-right')
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
-    const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 8, maxWidth: '260px' })
+    const popup = new Popup({
+      closeButton: false,
+      closeOnClick: false,
+      offset: 8,
+      maxWidth: '260px',
+    })
+    popupRef.current = popup
 
     const report = () => {
       const b = map.getBounds()
-      latest.current.onView({ zoom: map.getZoom(), bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] })
+      latest.current.onView({
+        zoom: map.getZoom(),
+        bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+      })
     }
 
     map.on('load', () => {
@@ -162,7 +172,11 @@ export function MapView(props: Props) {
           id: `hover-${lv}`,
           type: 'line',
           source: lv,
-          paint: { 'line-color': '#0b0b0b', 'line-width': 1.5, 'line-opacity': ['case', flag('hover'), 0.8, 0] },
+          paint: {
+            'line-color': '#0b0b0b',
+            'line-width': 1.5,
+            'line-opacity': ['case', flag('hover'), 0.8, 0],
+          },
         })
       }
       // the selection outline shows at every zoom, above the fills of any level
@@ -231,7 +245,9 @@ export function MapView(props: Props) {
             : `${metric.short}：${formatMetric(metric, value)}`,
         )
         if (metric.kind !== 'count') {
-          lines.push(`在售 ${formatCount(values.count)} 套 · 计入 ${formatCount(values[metric.sample])} 套`)
+          lines.push(
+            `在售 ${formatCount(values.count)} 套 · 计入 ${formatCount(values[metric.sample])} 套`,
+          )
         }
       }
       for (const text of lines) {
@@ -243,8 +259,12 @@ export function MapView(props: Props) {
     }
 
     mapRef.current = map
+    const observer = new ResizeObserver(() => map.resize())
+    observer.observe(container.current)
     return () => {
+      observer.disconnect()
       popup.remove()
+      popupRef.current = null
       map.remove()
       mapRef.current = null
       setReady(false)
@@ -252,13 +272,19 @@ export function MapView(props: Props) {
     // the geometry is loaded once before the map mounts
   }, [areas])
 
+  // A tooltip must never retain values from the previous filter, date or metric.
+  useEffect(() => {
+    popupRef.current?.remove()
+  }, [table, metric, level])
+
   // which level is drawn
   useEffect(() => {
     const map = mapRef.current
     if (!ready || !map) return
     for (const lv of LEVELS) {
       const visibility = lv === level ? 'visible' : 'none'
-      for (const prefix of ['fill', 'line', 'hover']) map.setLayoutProperty(`${prefix}-${lv}`, 'visibility', visibility)
+      for (const prefix of ['fill', 'line', 'hover'])
+        map.setLayoutProperty(`${prefix}-${lv}`, 'visibility', visibility)
     }
     if (hovered.current && hovered.current.source !== level) {
       map.setFeatureState(hovered.current, { hover: false })
@@ -288,7 +314,8 @@ export function MapView(props: Props) {
 
   useEffect(() => {
     if (!ready) return
-    for (const lv of LEVELS) mapRef.current?.setPaintProperty(`fill-${lv}`, 'fill-color', fillColor(stops))
+    for (const lv of LEVELS)
+      mapRef.current?.setPaintProperty(`fill-${lv}`, 'fill-color', fillColor(stops))
   }, [ready, stops])
 
   useEffect(() => {
@@ -319,7 +346,9 @@ export function MapView(props: Props) {
   )
 }
 
-const GRADIENT = RAMP.map((c, i) => `${c} ${((i / (RAMP.length - 1)) * 100).toFixed(1)}%`).join(', ')
+const GRADIENT = RAMP.map((c, i) => `${c} ${((i / (RAMP.length - 1)) * 100).toFixed(1)}%`).join(
+  ', ',
+)
 const LABELLED = [0, 2, 4, 6] // ramp positions that get a value label
 
 interface LegendProps {
@@ -352,7 +381,14 @@ function Legend({ metric, level, stops, scale, onScale, minSample }: LegendProps
       <div className="legend-title">
         {metric.short}（{metricUnit(metric)}）· {LEVEL_LABELS[level]}
       </div>
-      <div className="legend-bar" style={{ background: `linear-gradient(to right, ${GRADIENT})` }} />
+      {stops.length > 0 ? (
+        <div
+          className="legend-bar"
+          style={{ background: `linear-gradient(to right, ${GRADIENT})` }}
+        />
+      ) : (
+        <p className="legend-empty">当前条件下暂无可显示的数值</p>
+      )}
       <div className="legend-ticks">
         {ticks.map((t) => (
           <span

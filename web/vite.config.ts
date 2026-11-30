@@ -34,6 +34,9 @@ function contentSecurityPolicy(): Plugin {
 // public/data/ comes from `suumoviz build` (the Pages workflow runs it before
 // `vite build`; locally: `suumoviz build --data-dir data --out web/public/data`).
 export default defineConfig(({ command, isPreview }) => ({
+  // Missing aggregate/history files must be real 404s, including in development.
+  // The default SPA fallback would return index.html for an absent .dat file.
+  appType: 'mpa',
   // GitHub Pages serves the project at https://imanity.github.io/suumoviz/
   base: command === 'build' || isPreview ? '/suumoviz/' : '/',
   plugins: [react(), contentSecurityPolicy()],

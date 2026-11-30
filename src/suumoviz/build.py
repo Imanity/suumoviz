@@ -31,6 +31,8 @@ listing's price can be read off an area.
 
 from __future__ import annotations
 
+import base64
+import gzip
 import json
 import shutil
 import statistics
@@ -51,13 +53,30 @@ from suumoviz.store import Row, listings_path, read_rows, runs_path
 
 FORMAT_VERSION = 3
 INDEX = "index.dat"
-OUTPUTS = (INDEX, "day", "history", "summary.dat")  # summary.dat: format 2, removed
+OUTPUTS = (INDEX, "day", "history", "filtered", "summary.dat")
 GRACE_DAYS = CYCLE_DAYS + 2
 DAILY_DAYS = 90
 MIN_SAMPLE = 3
 MAX_FILE_BYTES = 4 * 1024 * 1024
 VALUE_FIELDS = ["count", "n", "mean", "median", "unit_n", "unit_mean", "unit_median"]
 PRICE_EVENTS = {"new", "price_change", "relisted"}
+# Bounded combinations keep the static Pages deployment practical. All combinations
+# are aggregated from listings, never from already rounded means or medians.
+AGE_FILTERS = [
+    ("any", None, None),
+    ("5", None, 5),
+    ("10", None, 10),
+    ("20", None, 20),
+    ("30", None, 30),
+    ("30plus", 30, None),
+]
+WALK_FILTERS = [None, 5, 10, 15]
+FILTERS = [
+    {"key": f"age-{key}_walk-{walk or 'any'}", "age_min": lo, "age_max": hi, "walk_max": walk}
+    for key, lo, hi in AGE_FILTERS
+    for walk in WALK_FILTERS
+    if key != "any" or walk is not None
+]
 
 Values = list[Any]  # VALUE_FIELDS
 
@@ -95,6 +114,8 @@ class _Listing:
     prices: list[tuple[str, str]]  # (price_min, price_max) from each price day on
     area_min: str
     area_max: str
+    built_ym: str
+    walk_min: str
 
     def price_on(self, day: str) -> tuple[str, str]:
         i = bisect_right(self.price_days, day) - 1
@@ -176,6 +197,8 @@ def _listings(
                 prices=[(e["price_min"], e["price_max"]) for e in history],
                 area_min=row["area_min"],
                 area_max=row["area_max"],
+                built_ym=row.get("built_ym", ""),
+                walk_min=row.get("walk_min", ""),
             )
         )
     return result
@@ -185,10 +208,36 @@ def _single(low: str, high: str) -> bool:
     return not high or high == low
 
 
-def _groups(listings: list[_Listing], day: str) -> dict[str, _Group]:
+def _matches(item: _Listing, day: str, conditions: dict[str, Any]) -> bool:
+    if conditions["age_min"] is not None or conditions["age_max"] is not None:
+        try:
+            built = date.fromisoformat(f"{item.built_ym}-01")
+        except ValueError:
+            return False
+        current = date.fromisoformat(day)
+        age = max(0, current.year - built.year - (current.month < built.month))
+        if conditions["age_min"] is not None and age < conditions["age_min"]:
+            return False
+        if conditions["age_max"] is not None and age > conditions["age_max"]:
+            return False
+    if conditions["walk_max"] is not None:
+        try:
+            walk = int(item.walk_min)
+        except ValueError:
+            return False
+        if walk < 0 or walk > conditions["walk_max"]:
+            return False
+    return True
+
+
+def _groups(
+    listings: list[_Listing], day: str, conditions: dict[str, Any] | None = None
+) -> dict[str, _Group]:
     groups: dict[str, _Group] = defaultdict(_Group)
     for item in listings:
         if not item.start <= day < item.end:
+            continue
+        if conditions and not _matches(item, day, conditions):
             continue
         price_min, price_max = item.price_on(day)
         price = float(price_min) if price_min else None
@@ -235,15 +284,25 @@ def _level(code: str) -> str:
 
 
 class _Writer:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, compressed: bool = False) -> None:
         self.root = root
+        self.compressed = compressed
         self.files = 0
         self.bytes = 0
 
     def write(self, relative: str, payload: dict[str, Any]) -> None:
-        body = codec.encode(
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        )
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if self.compressed:
+            # Keep the codec header and JSON envelope, but compress repeated history
+            # values before obfuscation. Browsers use DecompressionStream to read it.
+            raw = json.dumps(
+                {
+                    "encoding": "gzip",
+                    "data": base64.b64encode(gzip.compress(raw, mtime=0)).decode("ascii"),
+                },
+                separators=(",", ":"),
+            ).encode("utf-8")
+        body = codec.encode(raw)
         if len(body) > MAX_FILE_BYTES:
             raise BuildError(f"{relative} is {len(body)} bytes, over {MAX_FILE_BYTES}")
         path = self.root / relative
@@ -263,13 +322,17 @@ def _official_counts(data_dir: Path) -> dict[tuple[str, str], int]:
 
 
 def _category(
-    writer: _Writer, key: str, listings: list[_Listing], days: list[str]
+    writer: _Writer,
+    key: str,
+    listings: list[_Listing],
+    days: list[str],
+    conditions: dict[str, Any] | None = None,
 ) -> tuple[list[Values | None], dict[str, int]]:
     """Writes the day and history files of one category; returns the Tokyo series and
     the number of areas per level on the latest day."""
     series: dict[str, list[Values | None]] = {}
     for i, day in enumerate(days):
-        groups = _groups(listings, day)
+        groups = _groups(listings, day, conditions)
         rows = []
         for code in sorted(groups):
             values = _values(groups[code])
@@ -329,12 +392,19 @@ def build_site(
             listings = _listings(data_dir, key, geocoder, events)
             tokyo, areas[key] = _category(writer, key, listings, days)
             on_sale[key] = tokyo[-1][0] if tokyo[-1] else 0
+            filtered = {}
+            for conditions in FILTERS:
+                child = _Writer(staging / "filtered" / conditions["key"], compressed=True)
+                filtered[conditions["key"]], _ = _category(child, key, listings, days, conditions)
+                writer.files += child.files
+                writer.bytes += child.bytes
             categories.append(
                 {
                     "key": key,
                     "label": category.label,
                     "tokyo": tokyo,
                     "official": [official.get((key, day)) for day in days],
+                    "filtered": filtered,
                 }
             )
         writer.write(
@@ -355,6 +425,7 @@ def build_site(
                     "boundaries": BOUNDARY_SOURCE,
                 },
                 "fields": VALUE_FIELDS,
+                "filters": FILTERS,
                 "categories": categories,
             },
         )

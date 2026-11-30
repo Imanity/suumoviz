@@ -1,3 +1,5 @@
+import base64
+import gzip
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -159,7 +161,10 @@ def geo() -> Geocoder:
 
 def load(path: Path) -> dict:
     assert codec.is_encoded(path.read_bytes())
-    return json.loads(codec.read_text(path))
+    value = json.loads(codec.read_text(path))
+    if value.get("encoding") == "gzip":
+        return json.loads(gzip.decompress(base64.b64decode(value["data"])))
+    return value
 
 
 def table(out: Path, when: str, category: str = "used_condo") -> dict[str, dict]:
@@ -175,7 +180,7 @@ def tokyo(index: dict, category: str = "used_condo") -> list[dict | None]:
 def test_index(data_dir: Path, geo: Geocoder, tmp_path: Path) -> None:
     out = tmp_path / "site"
     result = build_site(data_dir, out, geocoder=geo, now=NOW)
-    assert sorted(p.name for p in out.iterdir()) == ["day", "history", "index.dat"]
+    assert sorted(p.name for p in out.iterdir()) == ["day", "filtered", "history", "index.dat"]
     index = load(out / "index.dat")
     assert index["version"] == 3
     assert index["generated_at"] == "2026-11-12T08:00:00+09:00"
@@ -263,7 +268,7 @@ def test_history_files(data_dir: Path, geo: Geocoder, tmp_path: Path) -> None:
 def test_no_single_listing_is_published(data_dir: Path, geo: Geocoder, tmp_path: Path) -> None:
     out = tmp_path / "site"
     build_site(data_dir, out, geocoder=geo, now=NOW)
-    text = "".join(codec.read_text(p) for p in out.rglob("*.dat"))
+    text = "".join(json.dumps(load(p), ensure_ascii=False) for p in out.rglob("*.dat"))
     for listing_id in ("100", "101", "102", "104", "106", "109", "200"):
         assert f'"{listing_id}"' not in text
     assert "霞が関" not in text
@@ -331,3 +336,69 @@ def test_cli_build(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture
     assert printed.startswith("build: ") and '"dates": ["2026-11-09", "2026-11-12", 4]' in printed
     assert (out / "index.dat").exists()
     assert main(["build", "--data-dir", str(tmp_path / "empty"), "--out", str(out)]) == 1
+
+
+def test_combined_filters_recalculate_statistics_and_history(
+    data_dir: Path, geo: Geocoder, tmp_path: Path
+) -> None:
+    # No events: each row's current price is used throughout the timeline.
+    write_rows(data_dir / "events" / "2026-11.csv", EVENT_FIELDS, [])
+    write_rows(data_dir / "archive" / "2026.csv", ARCHIVE_FIELDS, [])
+    write_rows(
+        data_dir / "listings" / "used_condo.csv",
+        LISTING_FIELDS,
+        [
+            listing("A", "60000000", built_ym="2021-12", walk_min="5"),  # age 4
+            listing("B", "70000000", built_ym="2016-11", walk_min="10"),  # age 10
+            listing("C", "140000000", built_ym="2016-12", walk_min="15"),  # age 9
+            listing("D", "90000000", built_ym="1996-11", walk_min="10"),  # age 30
+            listing("E", "50000000", built_ym="2027-01", walk_min="3"),  # not yet built
+            listing("F", "80000000"),  # unknown fields are included only without conditions
+            listing("G", "80000000", built_ym="invalid", walk_min="bus"),
+        ],
+    )
+    out = tmp_path / "site"
+    build_site(data_dir, out, geocoder=geo, now=NOW)
+    index = load(out / "index.dat")
+    assert len(index["filters"]) == 23
+    assert table(out, day(11))["13101"]["count"] == 7
+    assert table(out / "filtered" / "age-10_walk-any", day(11))["13101"]["count"] == 4
+    assert table(out / "filtered" / "age-any_walk-10", day(11))["13101"]["count"] == 4
+    filtered = out / "filtered" / "age-10_walk-10"
+    values = table(filtered, day(11))["13101005001"]
+    assert (values["count"], values["mean"], values["median"], values["unit_mean"]) == (
+        3,
+        6000,
+        6000,
+        120.0,
+    )
+    entry = next(c for c in index["categories"] if c["key"] == "used_condo")
+    assert entry["filtered"]["age-10_walk-10"][-1] == [3, 3, 6000, 6000, 3, 120.0, 120.0]
+    history = load(filtered / "history" / "used_condo" / "131010050.dat")
+    assert history["series"]["13101005001"][-1] == entry["filtered"]["age-10_walk-10"][-1]
+    # Each filtered subset independently applies the minimum-sample rule.
+    small = table(out / "filtered" / "age-5_walk-any", day(11))["13101"]
+    assert (small["count"], small["mean"], small["median"], small["unit_mean"]) == (
+        2,
+        None,
+        None,
+        None,
+    )
+    assert table(out / "filtered" / "age-30plus_walk-any", day(11))["13101"]["count"] == 1
+
+
+def test_age_uses_the_observation_month() -> None:
+    item = build._Listing(
+        areas=("13000",),
+        start="2020-01-01",
+        end="2030-01-01",
+        price_days=["2020-01-01"],
+        prices=[("60000000", "")],
+        area_min="50",
+        area_max="",
+        built_ym="2016-12",
+        walk_min="5",
+    )
+    conditions = {"age_min": None, "age_max": 9, "walk_max": 5}
+    assert build._matches(item, "2026-11-30", conditions)
+    assert not build._matches(item, "2026-12-01", conditions)

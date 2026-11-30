@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { gzipSync } from 'node:zlib'
 import { decode, MAGIC } from './codec'
 import { niceTicks } from './components/TrendChart'
 import {
@@ -14,6 +15,8 @@ import {
   parseDay,
   parseIndex,
   ranked,
+  unpack,
+  filterKey,
 } from './data'
 import {
   formatCount,
@@ -104,6 +107,36 @@ describe('codec', () => {
 })
 
 describe('index and day files', () => {
+  it('loads compressed filtered map and history aggregates without mixing profiles', async () => {
+    const profile = filterKey('10', '5')!
+    expect(filterKey('any', 'any')).toBeNull()
+    const compress = (value: unknown) => ({
+      encoding: 'gzip',
+      data: gzipSync(JSON.stringify(value)).toString('base64'),
+    })
+    const historyDoc = { fields: FIELDS, series: { '13101': [[5, 5, 9000, 7000, 5, 180, 170]] } }
+    const fetchFn = fakeFetch({
+      [`/data/filtered/${profile}/day/2026-11-19/used_condo.dat`]: compress(DAY),
+      [`/data/filtered/${profile}/history/used_condo/13000.dat`]: compress(historyDoc),
+    })
+    expect(
+      (await loadDay('/', '2026-11-19', 'used_condo', fetchFn, profile)).get('13101')?.count,
+    ).toBe(5)
+    expect(
+      (await loadHistory('/', 'used_condo', '13101', fetchFn, profile)).get('13101')?.[0]?.mean,
+    ).toBe(9000)
+    await expect(
+      unpack(encode(JSON.stringify({ encoding: 'gzip', data: 'bad' }))),
+    ).rejects.toThrow()
+    const index = parseIndex({
+      ...INDEX,
+      filters: [{ key: profile, age_min: null, age_max: 10, walk_max: 5 }],
+      categories: [{ ...INDEX.categories[0], filtered: { [profile]: INDEX.categories[0].tokyo } }],
+    })
+    expect(index.filters[0].key).toBe(profile)
+    expect(index.categories[0].filtered[profile][1]?.mean).toBe(7500)
+    expect(parseIndex(INDEX).filters).toEqual([])
+  })
   it('parses the index', () => {
     const index = parseIndex(INDEX)
     expect(index.dates).toEqual(['2026-11-18', '2026-11-19'])
@@ -111,7 +144,13 @@ describe('index and day files', () => {
     const [condo] = index.categories
     expect(condo.tokyo[0]).toBeNull()
     expect(condo.tokyo[1]).toEqual({
-      count: 10, n: 9, mean: 7500, median: 6500, unit_n: 8, unit_mean: 150.5, unit_median: 140,
+      count: 10,
+      n: 9,
+      mean: 7500,
+      median: 6500,
+      unit_n: 8,
+      unit_mean: 150.5,
+      unit_median: 140,
     })
     expect(condo.official).toEqual([null, 11])
   })
@@ -161,14 +200,23 @@ describe('index and day files', () => {
 describe('area codes', () => {
   it('knows levels and parents', () => {
     expect(['13000', '13101', '131010050', '13101005001', 'x'].map(levelOf)).toEqual([
-      null, 'city', 'town', 'chome', null,
+      null,
+      'city',
+      'town',
+      'chome',
+      null,
     ])
     expect(parentOf('13101005001')).toBe('131010050')
     expect(parentOf('131010050')).toBe('13101')
     expect(parentOf('13101')).toBe('13000')
     expect(lineage('13101005001')).toEqual(['13101', '131010050', '13101005001'])
     expect([9, 10.9, 11, 12.9, 13, 16].map(levelForZoom)).toEqual([
-      'city', 'city', 'town', 'town', 'chome', 'chome',
+      'city',
+      'city',
+      'town',
+      'town',
+      'chome',
+      'chome',
     ])
   })
 })
@@ -179,14 +227,29 @@ describe('boundaries', () => {
     type: 'Topology',
     transform: { scale: [0.5, 0.5], translate: [139, 35] },
     arcs: [
-      [[2, 0], [0, 2]], // shared edge (140,35)→(140,36)
-      [[2, 2], [-2, 0], [0, -2], [2, 0]], // the rest of the left square
-      [[2, 0], [2, 0], [0, 2], [-2, 0]], // the rest of the right square
+      [
+        [2, 0],
+        [0, 2],
+      ], // shared edge (140,35)→(140,36)
+      [
+        [2, 2],
+        [-2, 0],
+        [0, -2],
+        [2, 0],
+      ], // the rest of the left square
+      [
+        [2, 0],
+        [2, 0],
+        [0, 2],
+        [-2, 0],
+      ], // the rest of the right square
     ],
     objects: {
       city: {
         type: 'GeometryCollection',
-        geometries: [{ type: 'Polygon', arcs: [[1, 2]], properties: { id: '13101', name: '千代田区' } }],
+        geometries: [
+          { type: 'Polygon', arcs: [[1, 2]], properties: { id: '13101', name: '千代田区' } },
+        ],
       },
       town: {
         type: 'GeometryCollection',
@@ -213,10 +276,22 @@ describe('boundaries', () => {
     const areas = parseAreas(TOPOLOGY)
     const [left, right] = areas.features.town.features
     expect(left.geometry.coordinates).toEqual([
-      [[140, 35], [140, 36], [139, 36], [139, 35], [140, 35]],
+      [
+        [140, 35],
+        [140, 36],
+        [139, 36],
+        [139, 35],
+        [140, 35],
+      ],
     ])
     expect(right.geometry.coordinates).toEqual([
-      [[140, 35], [141, 35], [141, 36], [140, 36], [140, 35]],
+      [
+        [140, 35],
+        [141, 35],
+        [141, 36],
+        [140, 36],
+        [140, 35],
+      ],
     ])
     expect(areas.features.chome.features).toHaveLength(1)
     expect(areas.info.get('131010060')).toMatchObject({ level: 'town', bbox: [140, 35, 141, 36] })

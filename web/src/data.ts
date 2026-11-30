@@ -13,9 +13,20 @@ export const FORMAT_VERSION = 3
 export const PREFECTURE = '13000'
 
 export type CategoryKey = 'used_condo' | 'new_condo' | 'new_house' | 'used_house'
+export const CATEGORY_NAMES: Record<CategoryKey, string> = {
+  used_condo: '中古公寓',
+  new_condo: '新建公寓',
+  new_house: '新建独栋',
+  used_house: '中古独栋',
+}
 export type Level = 'city' | 'town' | 'chome'
+export type LevelMode = 'auto' | Level
 export const LEVELS: Level[] = ['city', 'town', 'chome']
-export const LEVEL_LABELS: Record<Level, string> = { city: '区市町村', town: '町・大字', chome: '丁目・字' }
+export const LEVEL_LABELS: Record<Level, string> = {
+  city: '区市町村',
+  town: '町・大字',
+  chome: '丁目・字',
+}
 
 /** Value fields in build order (VALUE_FIELDS). */
 export interface Values {
@@ -27,7 +38,15 @@ export interface Values {
   unit_mean: number | null // 万円/m²
   unit_median: number | null
 }
-const FIELDS: (keyof Values)[] = ['count', 'n', 'mean', 'median', 'unit_n', 'unit_mean', 'unit_median']
+const FIELDS: (keyof Values)[] = [
+  'count',
+  'n',
+  'mean',
+  'median',
+  'unit_n',
+  'unit_mean',
+  'unit_median',
+]
 
 export type MetricKey = 'unit_mean' | 'unit_median' | 'mean' | 'median' | 'count'
 export interface Metric {
@@ -39,7 +58,13 @@ export interface Metric {
 }
 export const METRICS: Metric[] = [
   { key: 'unit_mean', label: '单价 · 均价', short: '单价均价', kind: 'unit', sample: 'unit_n' },
-  { key: 'unit_median', label: '单价 · 中位数', short: '单价中位数', kind: 'unit', sample: 'unit_n' },
+  {
+    key: 'unit_median',
+    label: '单价 · 中位数',
+    short: '单价中位数',
+    kind: 'unit',
+    sample: 'unit_n',
+  },
   { key: 'mean', label: '总价 · 均价', short: '总价均价', kind: 'price', sample: 'n' },
   { key: 'median', label: '总价 · 中位数', short: '总价中位数', kind: 'price', sample: 'n' },
   { key: 'count', label: '在售套数', short: '在售套数', kind: 'count', sample: 'count' },
@@ -55,6 +80,35 @@ export interface Category {
   label: string
   tokyo: (Values | null)[] // per date
   official: (number | null)[] // SUUMO's own count of all Tokyo, per date
+  filtered: Record<string, (Values | null)[]>
+}
+
+export interface FilterProfile {
+  key: string
+  age_min: number | null
+  age_max: number | null
+  walk_max: number | null
+}
+
+export const AGE_OPTIONS = [
+  { key: 'any', label: '不限', min: null, max: null },
+  { key: '5', label: '5 年以内', min: null, max: 5 },
+  { key: '10', label: '10 年以内', min: null, max: 10 },
+  { key: '20', label: '20 年以内', min: null, max: 20 },
+  { key: '30', label: '30 年以内', min: null, max: 30 },
+  { key: '30plus', label: '30 年以上', min: 30, max: null },
+] as const
+export const WALK_OPTIONS = [
+  { key: 'any', label: '不限', max: null },
+  { key: '5', label: '5 分钟内', max: 5 },
+  { key: '10', label: '10 分钟内', max: 10 },
+  { key: '15', label: '15 分钟内', max: 15 },
+] as const
+export type AgeKey = (typeof AGE_OPTIONS)[number]['key']
+export type WalkKey = (typeof WALK_OPTIONS)[number]['key']
+
+export function filterKey(age: AgeKey, walk: WalkKey): string | null {
+  return age === 'any' && walk === 'any' ? null : `age-${age}_walk-${walk}`
 }
 
 export interface Index {
@@ -67,6 +121,7 @@ export interface Index {
   minSample: number
   sources: { listings: string; geo: string; boundaries: string }
   categories: Category[]
+  filters: FilterProfile[]
 }
 
 /** code → values, one category on one day (all levels; not 13000). */
@@ -99,7 +154,14 @@ interface RawIndex {
   min_sample: number
   sources: Index['sources']
   fields: string[]
-  categories: { key: CategoryKey; label: string; tokyo: (unknown[] | null)[]; official: (number | null)[] }[]
+  categories: {
+    key: CategoryKey
+    label: string
+    tokyo: (unknown[] | null)[]
+    official: (number | null)[]
+    filtered?: Record<string, (unknown[] | null)[]>
+  }[]
+  filters?: FilterProfile[]
 }
 
 export function parseIndex(value: unknown): Index {
@@ -116,11 +178,18 @@ export function parseIndex(value: unknown): Index {
     graceDays: raw.grace_days,
     minSample: raw.min_sample,
     sources: raw.sources,
+    filters: raw.filters ?? [],
     categories: raw.categories.map((c) => ({
       key: c.key,
       label: c.label,
       tokyo: c.tokyo.map((row) => toValues(row, raw.fields)),
       official: c.official,
+      filtered: Object.fromEntries(
+        Object.entries(c.filtered ?? {}).map(([key, rows]) => [
+          key,
+          rows.map((row) => toValues(row, raw.fields)),
+        ]),
+      ),
     })),
   }
 }
@@ -134,7 +203,10 @@ export function parseDay(value: unknown): DayTable {
 export function parseHistory(value: unknown): History {
   const raw = value as { fields: string[]; series: Record<string, (unknown[] | null)[]> }
   return new Map(
-    Object.entries(raw.series).map(([code, rows]) => [code, rows.map((r) => toValues(r, raw.fields))]),
+    Object.entries(raw.series).map(([code, rows]) => [
+      code,
+      rows.map((r) => toValues(r, raw.fields)),
+    ]),
   )
 }
 
@@ -142,7 +214,20 @@ async function fetchDecoded(url: string, fetchFn: typeof fetch): Promise<unknown
   // revalidate: files change once a day
   const response = await fetchFn(url, { cache: 'no-cache' })
   if (!response.ok) throw new Error(`读取数据失败（HTTP ${response.status}）`)
-  return JSON.parse(decode(await response.text()))
+  return unpack(await response.text())
+}
+
+/** Filtered aggregates are gzip-compressed inside the usual obfuscated envelope. */
+export async function unpack(text: string): Promise<unknown> {
+  const value = JSON.parse(decode(text))
+  if (value.encoding !== 'gzip') return value
+  const bytes = Uint8Array.from(atob(value.data), (c) => c.charCodeAt(0))
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return JSON.parse(await new Response(stream).text())
+}
+
+function dataRoot(base: string, profile: string | null): string {
+  return `${base}data/${profile ? `filtered/${profile}/` : ''}`
 }
 
 export async function loadIndex(base: string, fetchFn: typeof fetch = fetch): Promise<Index> {
@@ -154,8 +239,11 @@ export async function loadDay(
   date: string,
   category: CategoryKey,
   fetchFn: typeof fetch = fetch,
+  profile: string | null = null,
 ): Promise<DayTable> {
-  return parseDay(await fetchDecoded(`${base}data/day/${date}/${category}.dat`, fetchFn))
+  return parseDay(
+    await fetchDecoded(`${dataRoot(base, profile)}day/${date}/${category}.dat`, fetchFn),
+  )
 }
 
 /** The history file holding `code`'s series; resolves to an empty history when missing. */
@@ -164,13 +252,17 @@ export async function loadHistory(
   category: CategoryKey,
   code: string,
   fetchFn: typeof fetch = fetch,
+  profile: string | null = null,
 ): Promise<History> {
-  const response = await fetchFn(`${base}data/history/${category}/${parentOf(code)}.dat`, {
-    cache: 'no-cache',
-  })
+  const response = await fetchFn(
+    `${dataRoot(base, profile)}history/${category}/${parentOf(code)}.dat`,
+    {
+      cache: 'no-cache',
+    },
+  )
   if (response.status === 404) return new Map()
   if (!response.ok) throw new Error(`读取数据失败（HTTP ${response.status}）`)
-  return parseHistory(JSON.parse(decode(await response.text())))
+  return parseHistory(await unpack(await response.text()))
 }
 
 export function levelOf(code: string): Level | null {
@@ -243,7 +335,12 @@ export interface Ranked {
 }
 
 /** Areas of one level ordered by the metric, highest first; areas without a value last. */
-export function ranked(table: DayTable, level: Level, metric: MetricKey, keep?: (code: string) => boolean): Ranked[] {
+export function ranked(
+  table: DayTable,
+  level: Level,
+  metric: MetricKey,
+  keep?: (code: string) => boolean,
+): Ranked[] {
   const rows: Ranked[] = []
   for (const [code, values] of table) {
     if (levelOf(code) === level && (!keep || keep(code))) {
