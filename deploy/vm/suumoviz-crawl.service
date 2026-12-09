@@ -10,8 +10,8 @@ Group=suumoviz
 WorkingDirectory=/opt/suumoviz/current
 Environment=PYTHONPATH=/opt/suumoviz/current/src
 Environment=PYTHONUNBUFFERED=1
-ExecStartPre=/opt/suumoviz/venv/bin/python /opt/suumoviz/current/deploy/vm/check_disk.py
-ExecStart=/usr/bin/flock -n /var/lib/suumoviz/writer.lock /opt/suumoviz/venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite crawl --prefectures kanagawa,saitama,chiba
+ExecStartPre=/opt/suumoviz/current/.venv/bin/python /opt/suumoviz/current/deploy/vm/check_disk.py
+ExecStart=/usr/bin/flock -n /var/lib/suumoviz/writer.lock /opt/suumoviz/current/.venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite crawl --prefectures kanagawa,saitama,chiba
 TimeoutStartSec=3600
 Nice=10
 MemoryHigh=220M

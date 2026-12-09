@@ -8,7 +8,7 @@ Group=suumoviz
 WorkingDirectory=/opt/suumoviz/current
 Environment=PYTHONPATH=/opt/suumoviz/current/src
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/suumoviz/venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite serve --host 127.0.0.1 --port 8766
+ExecStart=/opt/suumoviz/current/.venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite serve --host 127.0.0.1 --port 8766
 Restart=on-failure
 RestartSec=5
 MemoryHigh=180M

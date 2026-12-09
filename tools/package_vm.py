@@ -24,7 +24,7 @@ def main():
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     manifest = json.dumps({"commit": commit, "created_at": datetime.now(UTC).isoformat()}).encode()
     with tarfile.open(args.out, "w:gz") as archive:
-        for name in ("src", "deploy/vm", "pyproject.toml", "web/dist-vm"):
+        for name in ("src", "deploy/vm", "pyproject.toml", "README.md", "web/dist-vm"):
             archive.add(
                 ROOT / name,
                 arcname=name,

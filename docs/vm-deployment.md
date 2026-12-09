@@ -1,6 +1,7 @@
 # VM 版部署与运维
 
-VM 版与原 GitHub Pages 独立：原 `daily.yml`、`pages.yml`、`main` 分支、`data` 分支写入流程均保持原样。
+两套源码统一维护在 `main`，VM 版与原 GitHub Pages 分别构建和部署。
+原 `daily.yml`、`pages.yml` 与 `data` 分支写入流程保持原样；CI 同时验证两套前端构建和 Linux 部署回滚测试。
 默认 `suumoviz daily/build` 与 `npm run build` 仍供原站使用。新入口为 `python -m suumoviz.vm` 和
 `npm run build:vm`。新版地图文件在 `web/vm-public/`，不会被原 Pages 构建复制或发布。
 
@@ -27,11 +28,35 @@ VM 版与原 GitHub Pages 独立：原 `daily.yml`、`pages.yml`、`main` 分支
 - 公网入口：`http://34.104.224.80:8080/`（2026-12-09 已放通并验证）。
 - Nginx：新增 `/etc/nginx/conf.d/suumoviz-vm.conf`，仅监听 8080；不改 80/443 的已有站点。
 - Python API：`127.0.0.1:8766`，不直接对外暴露。
-- 程序：`/opt/suumoviz/current` → 带时间戳的 `releases/`；运行环境 `/opt/suumoviz/venv`。
+- 程序：`/opt/suumoviz/current` → 带时间戳的 `releases/`；每个 release 自带 `.venv`，依赖可随代码回滚。
 - 数据：`/var/lib/suumoviz/suumoviz.sqlite`；只读东京镜像 `/var/lib/suumoviz/tokyo-source`。
 - 独立系统账号 `suumoviz`，无交互登录；服务限制文件写入范围、内存和 CPU 优先级。
 
 ## 本地构建与发布
+
+日常发布：提交合入 `main` 后，GitHub Pages 按原工作流自动发布。在现有
+`https://34.104.224.80/` 控制台展开 SuumoViz，选择“部署”，版本默认 `main`；也可填已推送的分支、标签或完整提交号。
+可通过 SSH 触发同一流程：
+
+```bash
+ssh gcp '/usr/local/bin/suumoviz-deploy main'
+```
+
+`deploy.sh` 固定从 `https://github.com/Imanity/suumoviz.git` 拉取，使用独立的
+`/home/imanity14/apps/suumoviz/build` 检出，保留开发目录不动。依赖锁文件变化时运行 `npm ci`，
+随后运行前端测试、`npm run build:vm`、打包和安装。部署锁阻止并发发布，构建前要求至少 768 MiB 可用磁盘；
+Node 堆限制 320 MiB，控制台任务另受现有 CPU/内存限制。构建阶段旧版继续服务，失败不会切换。
+
+安装先创建新 release 和 Python 环境，以临时本机端口启动候选 API，验证数据库元数据查询和前端资产。
+随后等待现有数据库写入任务完成（最多 10 分钟），持有写入锁期间更新配置、原子切换 `current`、重启 API 并重载 Nginx。
+主页、JS/CSS 及元数据 API 检查通过才报告成功；失败恢复旧链接、Python 环境和配置，并重启旧 API。
+保留当前与前一个 release，健康发布后清理更早的 release。数据库不替换、不回滚，也不在发布时主动触发采集。
+现有数据库结构变更需另行设计兼容迁移，不应依赖代码回滚来撤销数据库迁移。
+
+安装成功会更新固定命令 `/usr/local/bin/suumoviz-deploy`，并在已有 Remote Dashboard 中登记部署入口。
+控制台操作日志保留实际拉取的完整提交号，部署不推送 Git、不调用 Pages 工作流。
+
+以下本地构建和上传方式仍可用于首次安装或恢复：
 
 需要 Python 3.12+、Node 22+。生产环境已验证 Python 3.14 和 lxml 6.2.1，Node 仅在本地构建时需要。
 
@@ -59,10 +84,10 @@ python tools/package_vm.py --out tmp/suumoviz-vm.tar.gz --seed tmp/seed.sqlite
 python tools/package_vm.py --out tmp/suumoviz-vm.tar.gz
 scp tmp/suumoviz-vm.tar.gz gcp:/home/imanity14/suumoviz-vm.tar.gz
 scp deploy/vm/install.sh gcp:/home/imanity14/suumoviz-vm-install.sh
-ssh gcp 'sudo sh /home/imanity14/suumoviz-vm-install.sh /home/imanity14/suumoviz-vm.tar.gz'
+ssh gcp 'sudo bash /home/imanity14/suumoviz-vm-install.sh /home/imanity14/suumoviz-vm.tar.gz'
 ```
 
-脚本创建新 release、切换 `current`、验证并 reload Nginx、重启 API；不重启正在运行的采集任务，不写 GitHub。
+脚本先验证新 release，再切换 `current`、重启 API、检查 HTTP 健康；失败恢复上一版。不重启正在运行的采集任务，不写 GitHub。
 
 本地预览：另开终端运行 `python -m suumoviz.vm --db <数据库路径> serve`，再运行
 `npm --prefix web run dev:vm`，访问输出的地址。
@@ -116,12 +141,12 @@ Dashboard 每 5 秒读取配置，无需重启 Dashboard、SuumoViz 或正在运
 - 主服务为 `suumoviz-api.service`，显示存活状态、重启次数、CPU/内存历史（面板保留 7 天）和日志。
 - 关联采集、东京同步、SQLite 备份的三组 `.service`/`.timer`，显示最近结果、退出码、定时器调度和各自日志。
 - 关联 `nginx.service`；HTTP 检查使用 `http://127.0.0.1:8080/api/meta`，验证 Nginx、API 和 SQLite 元数据查询链路。
-- 本次只登记监视和日志读取（`actions: []`）；现有打包发布、调度、GitHub Pages 与 CI 触发条件保持原样。
+- 已启用 `restart` 和 `deploy`，部署脚本为 `/usr/local/bin/suumoviz-deploy`，默认版本 `main`；项目 owner 使用现有管理员 `imanity14` 执行构建，业务服务仍以 `suumoviz` 运行。没有为 Dashboard 增加通用 sudo 权限。
 - 面板主图统计 API 服务的资源；采集/同步/备份作为关联任务展示状态和日志，不合计到 API 的资源曲线。
 - 当前面板从 Git 检出或 `package.json` 读取版本，SuumoViz 使用 release 产物，因此版本栏可能显示未知；实际提交在 `/opt/suumoviz/current/release.json`。
 - HTTP 成功表示当前查询可用，不代表采集数据新鲜。覆盖进度与观测日期查看 SuumoViz 页面；采集失败查看关联任务状态和日志。
 
-回滚代码：把 `/opt/suumoviz/current` 链接切回上一个 release，重启 `suumoviz-api` 并 reload Nginx。
+发布失败由安装器自动回滚。手动恢复较旧版本时，可在控制台“部署”中填写完整提交号，重新构建并通过同样的健康检查。
 回滚数据前停三个写入任务，使用一致性备份替换数据库，再恢复任务；不要直接复制仍在写入中的 WAL 数据库。
 
 ## 首轮验证（2026-12-09）
@@ -131,5 +156,5 @@ Dashboard 每 5 秒读取配置，无需重启 Dashboard、SuumoViz 或正在运
 - 组合筛选在 VM 上约 1.5 秒，示例历史查询约 8–11 秒；旧请求取消不会占满即时查询并发。
 - 178 项 Python 测试、16 项前端测试通过；原版与 VM 版分开构建。
 - 首日 165 页的实际条数与预期逐页一致。实时库通过 `PRAGMA quick_check`，手动一致性备份成功。
-- 原 GitHub workflow 文件未修改，原 `main` 及 Pages 发布不切换到这个分支。
+- 原 Pages 和每日采集工作流保持原样；主分支 CI 新增 VM 构建与部署检查，Pages 仍发布 `web/dist`。
 - 公网首页、健康检查、四地区 API、组合筛选和历史查询均已验证；原 GitHub Pages 返回 200。
