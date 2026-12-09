@@ -522,6 +522,13 @@ function Explorer({ initial, areas }: { initial: Meta; areas: Areas }) {
             <p className="error" role="alert">
               历史走势：{history.error}
             </p>
+          ) : history.data?.note ? (
+            <section className="vm-changes">
+              <h3>历史走势</h3>
+              <p className="vm-note" role="status">
+                {history.data.note}
+              </p>
+            </section>
           ) : (
             <TrendChart
               title={`${metric.short}走势`}

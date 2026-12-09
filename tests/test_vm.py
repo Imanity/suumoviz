@@ -7,7 +7,7 @@ import pytest
 from suumoviz.categories import CATEGORIES
 from suumoviz.fetch import Response
 from suumoviz.state import now_jst
-from suumoviz.vm.api import explore, filters, metadata
+from suumoviz.vm.api import explore, filters, history, metadata
 from suumoviz.vm.crawl import check_page_quality, crawl
 from suumoviz.vm.db import connect, get_meta, record, upsert
 from suumoviz.vm.regions import RegionalGeocoder, list_url, parse_city
@@ -124,6 +124,28 @@ def test_empty_listing_cards_cannot_be_checkpointed_as_success():
         "items": "0",
     }
     assert "page_item_count_mismatch" in check_page_quality(page, []).problems
+
+
+def test_history_keeps_a_common_coverage_start(tmp_path, geo):
+    con = connect(tmp_path / "db.sqlite")
+    with con:
+        upsert(con, listing(geo), "2026-11-01")
+        upsert(con, listing(geo), "2026-11-09")
+        con.executemany(
+            "INSERT INTO runs VALUES (?,?,?,?,?,?,?)",
+            [(f"2026-11-{day:02d}", "tokyo", "completed", 1, 1, "", None) for day in range(1, 10)],
+        )
+    # Existing Tokyo history remains available after its full rotation and grace period.
+    tokyo = history(con, {"prefecture": "tokyo"})
+    assert [p["date"] for p in tokyo["points"]] == ["2026-11-09"]
+    # Adding an unobserved region cannot create a false cross-region price jump.
+    combined = history(con, {"prefecture": "all"})
+    assert combined["points"] == []
+    assert combined["note"]
+    # An individual Tokyo area can still be inspected with the all-region selector.
+    selected = history(con, {"prefecture": "all", "selected": "13104"})
+    assert selected["points"] == tokyo["points"]
+    con.close()
 
 
 def test_cancelled_queries_interrupt_sqlite(tmp_path):

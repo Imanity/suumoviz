@@ -85,6 +85,7 @@ export interface Explore {
 
 export interface History {
   points: (Values & { date: string })[]
+  note?: string
 }
 
 export async function request<T>(path: string, signal?: AbortSignal): Promise<T> {

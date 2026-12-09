@@ -311,8 +311,42 @@ def explore(con, params):
 
 def history(con, params):
     prepare(con)
-    dates = metadata(con)["dates"]
     area = params.get("selected") or None
+    filters(params, latest(con), area=area)  # validate even while a new region is warming up
+    requested = params.get("prefecture", "all")
+    regions = [requested] if requested != "all" else list(PREFECTURES)
+    area_code = area or params.get("city")
+    if requested == "all" and area_code:
+        regions = [key for key in regions if area_code.startswith(PREFECTURES[key].code)]
+    starts = []
+    waiting = "所选地区仍在首轮采集中。积累完整轮转及 9 天观测后，再显示可比较的历史走势。"
+    for pref in regions:
+        completed = {
+            r[0]
+            for r in con.execute(
+                "SELECT date FROM runs WHERE prefecture=? AND status='completed'", (pref,)
+            )
+        }
+        first = next(
+            (
+                d
+                for d in sorted(completed)
+                if all(
+                    (date.fromisoformat(d) + timedelta(days=i)).isoformat() in completed
+                    for i in range(7)
+                )
+            ),
+            None,
+        )
+        if first is None:
+            return {"points": [], "note": waiting}
+        starts.append((date.fromisoformat(first) + timedelta(days=8)).isoformat())
+    if not starts:
+        return {"points": [], "note": "当前区域没有可比较的历史数据。"}
+    common_start = max(starts)
+    dates = [d for d in metadata(con)["dates"] if d >= common_start]
+    if not dates:
+        return {"points": [], "note": waiting}
     points = []
     for day in dates:
         where, args = filters(params, day, area=area)
