@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from helpers import FakeClock, FakeSuumo, make_fetcher
 
 from suumoviz.categories import CATEGORIES
 from suumoviz.fetch import Response
@@ -11,7 +12,6 @@ from suumoviz.vm.api import explore, filters, history, metadata
 from suumoviz.vm.crawl import check_page_quality, crawl
 from suumoviz.vm.db import connect, get_meta, record, upsert
 from suumoviz.vm.regions import RegionalGeocoder, list_url, parse_city
-from tests.helpers import FakeClock, FakeSuumo, make_fetcher
 
 
 @pytest.fixture(scope="module")
