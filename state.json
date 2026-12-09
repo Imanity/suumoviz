@@ -198,12 +198,12 @@
   "cooldown_until": null,
   "cooldown_reason": null,
   "blocks": [],
-  "robots_sha256": "0977a6f6e668fcebc11ee79446e37a58c682a5b1d2233ea63107611b4ca7bec3",
+  "robots_sha256": "9c306f7d70a2f231863a3163d597614a93fe500d656c3445488581c0444f82d9",
   "last_run": {
-    "date": "2026-12-08",
+    "date": "2026-12-09",
     "status": "completed",
     "stop_reason": null,
-    "requests": 104,
-    "listings": 8737
+    "requests": 111,
+    "listings": 9074
   }
 }
