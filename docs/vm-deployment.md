@@ -103,7 +103,23 @@ ssh gcp 'sudo systemctl start suumoviz-backup.service'
 ```
 
 采集被拦时会持久化冷却并退出 2；部分失败退出 1。systemd/journal 会记录失败，页面保留上次可用数据。
-不自动重试突破冷却，不把故障解释成下架。独立报警渠道尚未配置，可由现有 VM 监控订阅这些服务的失败状态。
+不自动重试突破冷却，不把故障解释成下架。服务状态与日志已接入下述 Remote Dashboard；独立通知报警渠道尚未配置。
+
+## Remote Dashboard 监控接入
+
+2026-12-09 已在现有控制台 `https://34.104.224.80/` 登记 `suumoviz` 项目。
+配置片段保存于 `deploy/vm/dashboard-project.json`，合并到 VM 的
+`/etc/remote-dashboard/projects.json` 的 `projects` 数组，保留其他项目配置。
+配置更新前备份，更新后运行 `sudo /usr/local/libexec/remote-dashboard-helper validate`。
+Dashboard 每 5 秒读取配置，无需重启 Dashboard、SuumoViz 或正在运行的采集任务。
+
+- 主服务为 `suumoviz-api.service`，显示存活状态、重启次数、CPU/内存历史（面板保留 7 天）和日志。
+- 关联采集、东京同步、SQLite 备份的三组 `.service`/`.timer`，显示最近结果、退出码、定时器调度和各自日志。
+- 关联 `nginx.service`；HTTP 检查使用 `http://127.0.0.1:8080/api/meta`，验证 Nginx、API 和 SQLite 元数据查询链路。
+- 本次只登记监视和日志读取（`actions: []`）；现有打包发布、调度、GitHub Pages 与 CI 触发条件保持原样。
+- 面板主图统计 API 服务的资源；采集/同步/备份作为关联任务展示状态和日志，不合计到 API 的资源曲线。
+- 当前面板从 Git 检出或 `package.json` 读取版本，SuumoViz 使用 release 产物，因此版本栏可能显示未知；实际提交在 `/opt/suumoviz/current/release.json`。
+- HTTP 成功表示当前查询可用，不代表采集数据新鲜。覆盖进度与观测日期查看 SuumoViz 页面；采集失败查看关联任务状态和日志。
 
 回滚代码：把 `/opt/suumoviz/current` 链接切回上一个 release，重启 `suumoviz-api` 并 reload Nginx。
 回滚数据前停三个写入任务，使用一致性备份替换数据库，再恢复任务；不要直接复制仍在写入中的 WAL 数据库。
