@@ -8,7 +8,7 @@ from suumoviz.categories import CATEGORIES
 from suumoviz.fetch import Response
 from suumoviz.state import now_jst
 from suumoviz.vm.api import explore, filters, metadata
-from suumoviz.vm.crawl import crawl
+from suumoviz.vm.crawl import check_page_quality, crawl
 from suumoviz.vm.db import connect, get_meta, record, upsert
 from suumoviz.vm.regions import RegionalGeocoder, list_url, parse_city
 from tests.helpers import FakeClock, FakeSuumo, make_fetcher
@@ -113,6 +113,19 @@ def test_invalid_filters(params):
         filters(params, "2026-12-09")
 
 
+def test_empty_listing_cards_cannot_be_checkpointed_as_success():
+    page = {
+        "status": "ok",
+        "category": "used_condo",
+        "area_code": "13104",
+        "page": "1",
+        "total": "100",
+        "expected_total": "100",
+        "items": "0",
+    }
+    assert "page_item_count_mismatch" in check_page_quality(page, []).problems
+
+
 def test_cancelled_queries_interrupt_sqlite(tmp_path):
     import sqlite3
 
@@ -150,7 +163,7 @@ def test_new_house_completion_date_stays_list_only(fixture_bytes):
 def test_page_checkpoint_and_cooldown(tmp_path, geo, monkeypatch):
     from suumoviz.quality import Quality
 
-    monkeypatch.setattr("suumoviz.vm.crawl.check_quality", lambda *args: Quality())
+    monkeypatch.setattr("suumoviz.vm.crawl.check_page_quality", lambda *args: Quality())
     clock = FakeClock()
     server = FakeSuumo(clock)
     database = tmp_path / "db.sqlite"

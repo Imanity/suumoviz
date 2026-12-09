@@ -33,6 +33,17 @@ from suumoviz.vm.regions import (
 )
 
 
+def check_page_quality(page, rows):
+    quality = check_quality([page], rows)
+    # The legacy gate tolerates a small proportion of short pages in a whole run.
+    # A one-page transaction must not inherit its allowance of one bad page.
+    total = int(page["total"] or 0)
+    expected = min(100, max(0, total - (int(page["page"]) - 1) * 100))
+    if int(page["items"]) != expected:
+        quality.problems.append("page_item_count_mismatch")
+    return quality
+
+
 def crawl(
     database: Path,
     prefectures: tuple[str, ...],
@@ -140,7 +151,7 @@ def crawl(
                     raw["area_code"] = task["area_code"]
                     # The legacy quality gate expects CSV strings.
                     rows.append({k: "" if v is None else str(v) for k, v in raw.items()})
-                quality = check_quality([page_row], rows)
+                quality = check_page_quality(page_row, rows)
                 if not quality.ok:
                     raise CrawlError("quality:" + quality.summary())
                 if len({r["listing_id"] for r in rows}) != len(rows):
