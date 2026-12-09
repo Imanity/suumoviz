@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily SuumoViz SQLite backup
+
+[Timer]
+OnCalendar=*-*-* 06:20:00 Asia/Tokyo
+Persistent=true
+Unit=suumoviz-backup.service
+
+[Install]
+WantedBy=timers.target

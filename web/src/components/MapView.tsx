@@ -2,6 +2,7 @@ import {
   AttributionControl,
   type ExpressionSpecification,
   type MapGeoJSONFeature,
+  type GeoJSONSource,
   type PointLike,
   Map as MapLibreMap,
   NavigationControl,
@@ -77,6 +78,7 @@ export interface FocusRequest {
 
 interface Props {
   areas: Areas
+  visibleFeatures?: Areas['features']
   level: Level
   table: DayTable | null
   metric: Metric
@@ -84,6 +86,7 @@ interface Props {
   scale: ScaleMode
   onScale: (scale: ScaleMode) => void
   minSample: number
+  legendNote?: string
   selected: string | null
   focus: FocusRequest | null
   onSelect: (code: string | null) => void
@@ -148,7 +151,7 @@ export function MapView(props: Props) {
       for (const lv of LEVELS) {
         map.addSource(lv, {
           type: 'geojson',
-          data: areas.features[lv],
+          data: (props.visibleFeatures ?? areas.features)[lv],
           promoteId: 'id',
           attribution: BOUNDARY_ATTRIBUTION,
         })
@@ -272,6 +275,15 @@ export function MapView(props: Props) {
     // the geometry is loaded once before the map mounts
   }, [areas])
 
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !props.visibleFeatures) return
+    for (const lv of LEVELS) {
+      const source = map.getSource(lv) as GeoJSONSource | undefined
+      source?.setData(props.visibleFeatures[lv])
+    }
+  }, [ready, props.visibleFeatures])
+
   // A tooltip must never retain values from the previous filter, date or metric.
   useEffect(() => {
     popupRef.current?.remove()
@@ -335,6 +347,7 @@ export function MapView(props: Props) {
     <>
       <div ref={container} className="map" role="region" aria-label="区域价格地图" />
       <Legend
+        note={props.legendNote}
         metric={metric}
         level={level}
         stops={stops}
@@ -352,6 +365,7 @@ const GRADIENT = RAMP.map((c, i) => `${c} ${((i / (RAMP.length - 1)) * 100).toFi
 const LABELLED = [0, 2, 4, 6] // ramp positions that get a value label
 
 interface LegendProps {
+  note?: string
   metric: Metric
   level: Level
   stops: ColorStop[]
@@ -365,7 +379,7 @@ const SCALES: [ScaleMode, string, string][] = [
   ['linear', '按数值', '颜色与数值成正比（两端截在第 2 和第 98 百分位）'],
 ]
 
-function Legend({ metric, level, stops, scale, onScale, minSample }: LegendProps) {
+function Legend({ metric, level, stops, scale, onScale, minSample, note }: LegendProps) {
   const fmt = (v: number) => formatMetricShort(metric, v)
   const last = RAMP.length - 1
   const ticks = stops
@@ -421,7 +435,7 @@ function Legend({ metric, level, stops, scale, onScale, minSample }: LegendProps
           ))}
         </div>
       </div>
-      <div className="legend-note">色阶按最新一天的数据确定，切换日期时不变</div>
+      <div className="legend-note">{note ?? '色阶按最新一天的数据确定，切换日期时不变'}</div>
     </div>
   )
 }
