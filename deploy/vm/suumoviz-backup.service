@@ -1,0 +1,14 @@
+[Unit]
+Description=SuumoViz consistent SQLite backup
+
+[Service]
+Type=oneshot
+User=suumoviz
+Group=suumoviz
+ExecStart=/usr/bin/flock -n /var/lib/suumoviz/writer.lock /opt/suumoviz/venv/bin/python /opt/suumoviz/current/deploy/vm/backup.py
+Nice=15
+MemoryMax=96M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/suumoviz

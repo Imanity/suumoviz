@@ -26,3 +26,18 @@
 npm install --prefix <临时目录> mapshaper@0.8.5
 python tools/make_boundaries.py <解压后的 r2ka13.shp> --mapshaper <临时目录>/node_modules/.bin/mapshaper
 ```
+
+## VM 版增加的三县
+
+`kanagawa_chome.csv`（4,927 行）、`saitama_chome.csv`（5,387 行）、`chiba_chome.csv`（5,769 行）
+使用相同字段格式，仅由 VM 版 `RegionalGeocoder` 加载；原默认 `Geocoder.load()` 继续只读取东京。
+
+- 国土交通省位置参照情報，令和 7 年、19.0b，分别来自 `14000-19.0b.zip`、`11000-19.0b.zip`、
+  `12000-19.0b.zip`，2026-12-09 获取。
+- e-Stat 2020 国勢調査小地域边界，世界测地系 Shapefile，分别使用代码 14、11、12 的数据。
+- 加工入口 `tools/prepare_vm_geodata.py`，复用原地址转换和边界匹配工具，所有代表点均匹配到 e-Stat 区域。
+- 新版边界写入 `web/vm-public/geo/{prefecture}.json`。原 `web/public/geo/areas.json` 不变。
+
+```bash
+python tools/prepare_vm_geodata.py --mapshaper <mapshaper 可执行文件绝对路径>
+```

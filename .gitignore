@@ -38,5 +38,7 @@ tmp/
 # Crawler output: data/ lives on the `data` branch, work/ is per-run scratch
 /data/
 /work/
+/vm-data/
+**/dist-vm/
 # suumoviz build output (the Pages workflow generates it before `vite build`)
 **/public/data/
