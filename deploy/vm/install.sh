@@ -35,8 +35,21 @@ if [ ! -f /var/lib/suumoviz/suumoviz.sqlite ]; then
     install -m 640 -o suumoviz -g suumoviz "$release/seed.sqlite" /var/lib/suumoviz/suumoviz.sqlite
 fi
 rm -f -- "$release/seed.sqlite"
-python3 -m venv "$release/.venv"
-"$release/.venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir \
-    --constraint "$release/deploy/vm/constraints.txt" "$release"
+# Keep pip as an installer tool, outside runtime environments. Avoid rebuilding
+# pip/setuptools for every release on the shared CPU of the e2-micro instance.
+bootstrap=/opt/suumoviz/venv
+test -x "$bootstrap/bin/pip" || python3 -m venv "$bootstrap"
+python3 -m venv --without-pip "$release/.venv"
+mapfile -t requirements < <(python3 - "$release/pyproject.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], 'rb') as source:
+    for requirement in tomllib.load(source)['project']['dependencies']:
+        print(requirement)
+PY
+)
+test "${#requirements[@]}" -gt 0
+"$bootstrap/bin/python" -m pip --python "$release/.venv/bin/python" install \
+    --disable-pip-version-check --no-cache-dir --no-compile \
+    --constraint "$release/deploy/vm/constraints.txt" "${requirements[@]}"
 chmod -R a+rX "$release"
 python3 "$release/deploy/vm/activate.py" "$release"

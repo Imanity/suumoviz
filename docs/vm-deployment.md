@@ -29,6 +29,7 @@
 - Nginx：新增 `/etc/nginx/conf.d/suumoviz-vm.conf`，仅监听 8080；不改 80/443 的已有站点。
 - Python API：`127.0.0.1:8766`，不直接对外暴露。
 - 程序：`/opt/suumoviz/current` → 带时间戳的 `releases/`；每个 release 自带 `.venv`，依赖可随代码回滚。
+- `/opt/suumoviz/venv` 仅用作 pip 安装工具；运行依赖从 `pyproject.toml` 读取并安装到新 release 的 `.venv`，无需在每次部署重建 pip/setuptools。
 - 数据：`/var/lib/suumoviz/suumoviz.sqlite`；只读东京镜像 `/var/lib/suumoviz/tokyo-source`。
 - 独立系统账号 `suumoviz`，无交互登录；服务限制文件写入范围、内存和 CPU 优先级。
 
