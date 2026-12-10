@@ -7,24 +7,26 @@ afterEach(() => {
 })
 
 describe('VM filters', () => {
-  it('encodes station names and combines dimensions without separate crawl queries', () => {
+  it('combines category, layout, floor area and age without separate crawl queries', () => {
     const encoded = query(
       {
         ...DEFAULT_FILTERS,
         prefecture: 'kanagawa',
-        price_min: '3000',
+        category: 'rent',
         area_max: '80',
+        age_max: '10',
         layout: '2LDK',
-        station: '横浜 & 新横浜',
       },
-      { date: '2026-12-09', level: 'town' },
+      { date: '2026-12-09', level: 'town', selected: '14101000101' },
     )
     const params = new URLSearchParams(encoded)
-    expect(params.get('station')).toBe('横浜 & 新横浜')
+    expect(params.get('category')).toBe('rent')
     expect(params.get('prefecture')).toBe('kanagawa')
-    expect(params.get('price_min')).toBe('3000')
+    expect(params.get('area_max')).toBe('80')
+    expect(params.get('layout')).toBe('2LDK')
     expect(params.get('level')).toBe('town')
-    expect(params.has('walk_max')).toBe(false)
+    expect(params.has('area_min')).toBe(false)
+    expect(params.has('city')).toBe(false)
   })
 
   it('retries temporary server load and returns the successful response', async () => {

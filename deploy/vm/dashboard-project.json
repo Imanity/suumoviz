@@ -1,7 +1,7 @@
 {
   "id": "suumoviz",
   "name": "SuumoViz",
-  "description": "首都圈房价地图 · 四都县列表页采集与 SQLite 备份",
+  "description": "首都圈房价与租金地图 · 四都县列表页采集（买房 7 天、租房 14 天轮转）与 SQLite 备份",
   "owner": "imanity14",
   "sourcePath": "/home/imanity14/Projects/suumoviz",
   "appPath": "/opt/suumoviz/current",
@@ -9,6 +9,8 @@
   "relatedUnits": [
     "suumoviz-crawl.service",
     "suumoviz-crawl.timer",
+    "suumoviz-rent.service",
+    "suumoviz-rent.timer",
     "suumoviz-backup.service",
     "suumoviz-backup.timer",
     "nginx.service"

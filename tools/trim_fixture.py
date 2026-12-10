@@ -6,6 +6,7 @@ obfuscated (``suumoviz decode OUT.html`` shows it).
 
     python tools/trim_fixture.py RAW.html OUT.html --keep 3 --also 21916513
     python tools/trim_fixture.py CITY.html OUT.html            # keep all items
+    python tools/trim_fixture.py RENT.html OUT.html --keep 3 --rent   # rental buildings
 """
 
 from __future__ import annotations
@@ -23,24 +24,28 @@ DROP_TAGS = ("script", "style", "noscript", "iframe", "link", "svg", "img", "pic
 ITEM_XPATH = '//div[contains(concat(" ", normalize-space(@class), " "), " property_unit ")]'
 PHONE = re.compile(r"0\d{1,4}-\d{1,4}-\d{3,4}")
 ID_IN_ITEM = re.compile(r"/nc_(\d+)/")
+RENT_ITEM_XPATH = '//div[@class="cassetteitem"]'
+RENT_ID_IN_ITEM = re.compile(r"/jnc_(\d+)/")
 
 
-def item_id(item: lxml_html.HtmlElement) -> str | None:
+def item_id(item: lxml_html.HtmlElement, pattern: re.Pattern[str] = ID_IN_ITEM) -> str | None:
     for href in item.xpath(".//a/@href"):
-        match = ID_IN_ITEM.search(href)
+        match = pattern.search(href)
         if match:
             return match.group(1)
     return None
 
 
-def trim(raw: bytes, keep: int | None, also: set[str]) -> str:
+def trim(raw: bytes, keep: int | None, also: set[str], *, rent: bool = False) -> str:
     doc = lxml_html.fromstring(raw)
     etree.strip_elements(doc, etree.Comment, *DROP_TAGS, with_tail=False)
     for node in doc.xpath('//*[contains(@class, "makermore-tel")]'):
         node.drop_tree()
     if keep is not None:
-        for index, item in enumerate(doc.xpath(ITEM_XPATH)):
-            if index < keep or item_id(item) in also:
+        items = doc.xpath(RENT_ITEM_XPATH if rent else ITEM_XPATH)
+        pattern = RENT_ID_IN_ITEM if rent else ID_IN_ITEM
+        for index, item in enumerate(items):
+            if index < keep or item_id(item, pattern) in also:
                 continue
             parent = item.getparent()
             in_li = parent is not None and "cassette_list-item" in (parent.get("class") or "")
@@ -58,9 +63,11 @@ def main() -> None:
     parser.add_argument("out", type=Path)
     parser.add_argument("--keep", type=int, help="keep the first N list items (default: all)")
     parser.add_argument("--also", nargs="*", default=[], help="additional listing ids to keep")
+    parser.add_argument("--rent", action="store_true", help="rental list page (buildings)")
     args = parser.parse_args()
     # fixtures live in a public repository: store them obfuscated like the crawled data
-    codec.write_text(args.out, trim(args.raw.read_bytes(), args.keep, set(args.also)))
+    text = trim(args.raw.read_bytes(), args.keep, set(args.also), rent=args.rent)
+    codec.write_text(args.out, text)
     print(f"{args.out}: {args.out.stat().st_size:,} bytes (obfuscated)")
 
 

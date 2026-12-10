@@ -11,6 +11,7 @@ import {
   loadHistory,
   loadIndex,
   METRICS,
+  RENT_METRICS,
   parentOf,
   parseDay,
   parseIndex,
@@ -25,6 +26,7 @@ import {
   formatManShort,
   formatMetric,
   formatMetricShort,
+  metricUnit,
   formatUnit,
 } from './format'
 import { displayName, parseAreas } from './geo'
@@ -348,5 +350,14 @@ describe('color scale, ticks and formats', () => {
     expect(formatMetric(count, null)).toBe('—')
     expect(formatMetricShort(unit, 185.34)).toBe('185.3')
     expect(formatDay('2026-11-09')).toBe('11/9')
+  })
+
+  it('formats rents in yen', () => {
+    const [unitRent, , rent] = RENT_METRICS
+    expect(formatMetric(rent, 98500)).toBe('98,500円')
+    expect(formatMetric(unitRent, 3520)).toBe('3,520円/m²')
+    expect(formatMetricShort(rent, 98500)).toBe('9.9万')
+    expect(formatMetricShort(unitRent, 3520)).toBe('3,520')
+    expect(metricUnit(rent)).toBe('円')
   })
 })

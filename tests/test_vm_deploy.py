@@ -64,6 +64,8 @@ def deployment(tmp_path):
         "suumoviz-api.service",
         "suumoviz-crawl.service",
         "suumoviz-crawl.timer",
+        "suumoviz-rent.service",
+        "suumoviz-rent.timer",
         "suumoviz-backup.service",
         "suumoviz-backup.timer",
     ):
@@ -93,9 +95,16 @@ def deployment(tmp_path):
     return SandboxDeployment(new, tmp_path)
 
 
+def migration(d):
+    return d.commands[0][-1] == "migrate" and str(d.release / ".venv/bin/python") in d.commands[0]
+
+
 def test_successful_activation_preserves_data_and_other_projects(deployment):
     d = deployment
     d.run()
+    # The database is converted by the new release before its API is checked.
+    assert migration(d)
+    assert d.commands[0][:3] == ("/usr/sbin/runuser", "-u", "suumoviz")
     assert d.current.resolve() == d.release
     assert d.database.read_text() == "persistent database"
     assert d.previous.is_dir()
@@ -113,6 +122,7 @@ def test_successful_activation_preserves_data_and_other_projects(deployment):
         "enable",
         "--now",
         "suumoviz-crawl.timer",
+        "suumoviz-rent.timer",
         "suumoviz-backup.timer",
     )
 
@@ -171,6 +181,7 @@ def test_busy_writer_prevents_activation(deployment, monkeypatch):
         d.run()
     assert d.current.resolve() == d.previous
     assert d.saved == {}
+    assert d.commands == []  # no conversion without the writer lock
 
 
 def test_failed_candidate_does_not_modify_running_release(deployment):
@@ -179,7 +190,8 @@ def test_failed_candidate_does_not_modify_running_release(deployment):
     with pytest.raises(RuntimeError, match="Candidate"):
         d.run()
     assert d.current.resolve() == d.previous
-    assert d.commands == []
+    # Only the conversion ran; it keeps the tables the running release reads.
+    assert len(d.commands) == 1 and migration(d)
     assert d.saved == {}
 
 
@@ -189,7 +201,7 @@ def test_missing_assets_cannot_be_activated(deployment):
     with pytest.raises(ValueError, match="asset"):
         d.run()
     assert d.current.resolve() == d.previous
-    assert d.commands == []
+    assert len(d.commands) == 1 and migration(d)
 
 
 def test_release_cleanup_keeps_rollback_and_ignores_other_paths(deployment):

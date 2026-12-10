@@ -53,7 +53,7 @@ export interface Metric {
   key: MetricKey
   label: string
   short: string
-  kind: 'unit' | 'price' | 'count'
+  kind: 'unit' | 'price' | 'count' | 'rent' | 'rent_unit' // rent kinds are in yen
   sample: 'unit_n' | 'n' | 'count' // listings behind the value
 }
 export const METRICS: Metric[] = [
@@ -68,6 +68,27 @@ export const METRICS: Metric[] = [
   { key: 'mean', label: '总价 · 均价', short: '总价均价', kind: 'price', sample: 'n' },
   { key: 'median', label: '总价 · 中位数', short: '总价中位数', kind: 'price', sample: 'n' },
   { key: 'count', label: '在售套数', short: '在售套数', kind: 'count', sample: 'count' },
+]
+
+/** Rental metrics of the VM map: monthly rent plus management fee, in yen. */
+export const RENT_METRICS: Metric[] = [
+  {
+    key: 'unit_mean',
+    label: '每 m² 租金 · 均值',
+    short: 'm² 租金均值',
+    kind: 'rent_unit',
+    sample: 'unit_n',
+  },
+  {
+    key: 'unit_median',
+    label: '每 m² 租金 · 中位数',
+    short: 'm² 租金中位数',
+    kind: 'rent_unit',
+    sample: 'unit_n',
+  },
+  { key: 'mean', label: '月租金 · 均值', short: '月租金均值', kind: 'rent', sample: 'n' },
+  { key: 'median', label: '月租金 · 中位数', short: '月租金中位数', kind: 'rent', sample: 'n' },
+  { key: 'count', label: '在租套数', short: '在租套数', kind: 'count', sample: 'count' },
 ]
 
 export function metricValue(values: Values | null | undefined, metric: MetricKey): number | null {

@@ -19,6 +19,9 @@
 | `list_new_condo_chuo_p1.html` | https://suumo.jp/ms/shinchiku/tokyo/sc_chuo/?pc=100 | 前 3 条（未定、区间价） |
 | `list_new_house_setagaya_p1.html` | https://suumo.jp/ikkodate/tokyo/sc_setagaya/?pc=100&po=3&pj=1 | 前 3 条 + 21916513（土地类）+ 22106824（未定） |
 | `list_used_house_setagaya_p1.html` | https://suumo.jp/chukoikkodate/tokyo/sc_setagaya/?pc=100&po=3&pj=1 | 前 3 条 + 21675148（巴士、地下室附注） |
+| `rent_city_kanagawa.html`（2026-12-11） | https://suumo.jp/chintai/kanagawa/city/ | 全部 |
+| `rent_list_fujisawa_p1.html`（2026-12-11） | https://suumo.jp/chintai/kanagawa/sc_fujisawa/?pc=50&po1=17 | 前 3 栋（`--rent`） |
+| `rent_list_fujisawa_empty.html`（2026-12-11） | https://suumo.jp/chintai/kanagawa/sc_fujisawa/?page=999&pc=50&po1=17 | 越界页（无房源） |
 
 重新生成示例：
 

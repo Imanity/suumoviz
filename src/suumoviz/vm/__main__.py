@@ -5,7 +5,6 @@ import json
 import select
 import socket
 import sqlite3
-import subprocess
 import threading
 from collections import OrderedDict
 from contextlib import suppress
@@ -15,7 +14,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from suumoviz.vm.api import CANCEL_CHECK, ROUTES
 from suumoviz.vm.crawl import crawl
-from suumoviz.vm.db import connect, get_meta, import_tokyo
+from suumoviz.vm.db import connect, get_meta
+from suumoviz.vm.markets import MARKETS
+from suumoviz.vm.migrate import drop_legacy, migrate
 
 
 def serve(database: Path, host: str, port: int):
@@ -101,54 +102,30 @@ def main():
     parser = argparse.ArgumentParser(description="SuumoViz VM application (independent of Pages)")
     parser.add_argument("--db", type=Path, default=Path("vm-data/suumoviz.sqlite"))
     sub = parser.add_subparsers(dest="command", required=True)
-    importer = sub.add_parser("import-tokyo")
-    importer.add_argument("--data-dir", type=Path, required=True)
-    importer.add_argument("--commit", default="")
-    sync = sub.add_parser("sync-tokyo")
-    sync.add_argument("--repository", type=Path, required=True)
     daily = sub.add_parser("crawl")
+    daily.add_argument("--market", choices=sorted(MARKETS), default="buy")
     daily.add_argument("--prefectures", default="tokyo,kanagawa,saitama,chiba")
     daily.add_argument("--max-pages", type=int)
+    sub.add_parser("migrate", help="convert the per-listing history of earlier releases")
+    drop = sub.add_parser("drop-legacy", help="archive and remove the per-listing history")
+    drop.add_argument("--archive", type=Path, required=True)
     api = sub.add_parser("serve")
     api.add_argument("--host", default="127.0.0.1")
     api.add_argument("--port", type=int, default=8766)
     args = parser.parse_args()
-    if args.command == "import-tokyo":
-        result = import_tokyo(args.db, args.data_dir, source_commit=args.commit)
-    elif args.command == "sync-tokyo":
-        repository = args.repository.resolve()
-        if not (repository / ".git").exists():
-            subprocess.run(
-                [
-                    "git",
-                    "clone",
-                    "--single-branch",
-                    "--branch",
-                    "data",
-                    "--depth",
-                    "1",
-                    "https://github.com/Imanity/suumoviz.git",
-                    str(repository),
-                ],
-                check=True,
-            )
-        else:
-            subprocess.run(
-                ["git", "-C", str(repository), "fetch", "--depth", "1", "origin", "data"],
-                check=True,
-            )
-            # This checkout is dedicated to read-only synchronization, not a developer checkout.
-            subprocess.run(
-                ["git", "-C", str(repository), "checkout", "--detach", "FETCH_HEAD"], check=True
-            )
-        commit = subprocess.check_output(
-            ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True
-        ).strip()
-        result = import_tokyo(args.db, repository, source_commit=commit)
-    elif args.command == "crawl":
+    if args.command == "crawl":
         if args.max_pages is not None and args.max_pages < 1:
             parser.error("--max-pages must be positive")
-        result = crawl(args.db, tuple(args.prefectures.split(",")), max_pages=args.max_pages)
+        result = crawl(
+            args.db,
+            tuple(args.prefectures.split(",")),
+            market=args.market,
+            max_pages=args.max_pages,
+        )
+    elif args.command == "migrate":
+        result = migrate(args.db)
+    elif args.command == "drop-legacy":
+        result = drop_legacy(args.db, args.archive)
     else:
         serve(args.db, args.host, args.port)
         return

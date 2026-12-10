@@ -5,38 +5,22 @@ export interface Filters {
   prefecture: string
   category: string
   city: string
-  price_min: string
-  price_max: string
   area_min: string
   area_max: string
-  land_min: string
-  land_max: string
   age_min: string
   age_max: string
-  walk_max: string
   layout: string
-  line: string
-  station: string
-  change: string
 }
 
 export const DEFAULT_FILTERS: Filters = {
   prefecture: 'all',
   category: 'used_condo',
   city: '',
-  price_min: '',
-  price_max: '',
   area_min: '',
   area_max: '',
-  land_min: '',
-  land_max: '',
   age_min: '',
   age_max: '',
-  walk_max: '',
   layout: '',
-  line: '',
-  station: '',
-  change: '',
 }
 
 export function query(filters: Filters, extras: Record<string, string> = {}): string {
@@ -47,40 +31,63 @@ export function query(filters: Filters, extras: Record<string, string> = {}): st
   return params.toString()
 }
 
-export interface Region {
-  key: string
-  code: string
-  name: string
-  bounds: [number, number, number, number]
+export type MarketKey = 'buy' | 'rent'
+
+export interface Coverage {
   records: number
   observed_date: string | null
   cycle_ready: boolean
   completed_days: number
+  history_start: string | null
   last_run: { status: string; completed: number; planned: number } | null
+}
+
+export interface Region extends Coverage {
+  key: string
+  code: string
+  name: string
+  bounds: [number, number, number, number]
+  markets: Record<MarketKey, Coverage>
+}
+
+export interface Market {
+  dates: string[]
+  latest_date: string | null
+  cycle_days: number
+  stock_days: number
 }
 
 export interface Meta {
   latest_date: string
   dates: string[]
+  markets: Record<MarketKey, Market>
   prefectures: Region[]
   min_sample: number
-  tokyo_synced_at: string | null
+  categories: { key: string; label: string; market: MarketKey }[]
+  layouts: string[]
 }
 
 export interface Options {
   cities: { code: string; name: string; latitude: number; longitude: number }[]
-  stations: string[]
-  lines: string[]
+}
+
+export interface Changes {
+  new: number
+  price_down: number
+  price_up: number
+  relisted: number
+  delisted: number
 }
 
 export interface Explore {
-  date: string
+  date: string | null
   level: string
   rows: (Values & { code: string; name: string })[]
   summary: Values
   selected: Values | null
-  changes: Record<string, number>
-  change_start: string
+  changes: Partial<Changes>
+  change_start: string | null
+  note?: string
 }
 
 export interface History {
