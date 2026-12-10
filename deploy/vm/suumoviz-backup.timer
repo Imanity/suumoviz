@@ -1,8 +1,8 @@
 [Unit]
-Description=Daily SuumoViz SQLite backup
+Description=Daily SuumoViz SQLite backup at 05:35 JST, after both crawls
 
 [Timer]
-OnCalendar=*-*-* 06:20:00 Asia/Tokyo
+OnCalendar=*-*-* 05:35:00 Asia/Tokyo
 Persistent=true
 Unit=suumoviz-backup.service
 

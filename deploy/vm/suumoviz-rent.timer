@@ -1,9 +1,9 @@
 [Unit]
-Description=Daily SuumoViz rental crawl at 04:15 JST, retrying unfinished pages at 06:40 JST
+Description=Daily SuumoViz rental crawl at 01:50 JST, retrying unfinished pages at 04:20 JST
 
 [Timer]
-OnCalendar=*-*-* 04:15:00 Asia/Tokyo
-OnCalendar=*-*-* 06:40:00 Asia/Tokyo
+OnCalendar=*-*-* 01:50:00 Asia/Tokyo
+OnCalendar=*-*-* 04:20:00 Asia/Tokyo
 Persistent=true
 AccuracySec=30
 Unit=suumoviz-rent.service
