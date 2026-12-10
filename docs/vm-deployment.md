@@ -170,11 +170,13 @@ Dashboard 每 5 秒读取配置，无需重启 Dashboard、SuumoViz 或正在运
 
   ```bash
   ssh gcp 'sudo systemctl stop suumoviz-crawl.timer suumoviz-rent.timer suumoviz-backup.timer'
-  ssh gcp 'sudo -u suumoviz flock /var/lib/suumoviz/writer.lock /opt/suumoviz/current/.venv/bin/python -m suumoviz.vm \
-    --db /var/lib/suumoviz/suumoviz.sqlite drop-legacy --archive /var/lib/suumoviz/archive/legacy-20261211.sqlite.gz'
+  ssh gcp 'sudo -u suumoviz env PYTHONPATH=/opt/suumoviz/current/src flock /var/lib/suumoviz/writer.lock \
+    /opt/suumoviz/current/.venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite \
+    drop-legacy --archive /var/lib/suumoviz/archive/legacy-20261211.sqlite.gz'
   ssh gcp 'sudo systemctl start suumoviz-crawl.timer suumoviz-rent.timer suumoviz-backup.timer'
   ```
 
+  在迁移后的库副本上演练：约 3 秒，库从约 200 MB 降到约 35 MB，存档约 34 MB；重复执行不会覆盖已有存档。
   删除旧表后，回滚到 2026-12-11 以前的版本会得到空的旧表，不要再回滚到那些版本。
 - 去掉的筛选：总价、土地面积、步行、线路、车站、近 7 天变动类型；`import-tokyo`/`sync-tokyo` 命令一并移除。
 
