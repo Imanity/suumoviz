@@ -36,4 +36,4 @@ npm --prefix web run build:vm
 python3 tools/package_vm.py --out "$ROOT/release.tar.gz"
 # This is trusted, already-pushed project code; no developer checkout is changed.
 sudo -n bash "$SOURCE/deploy/vm/install.sh" "$ROOT/release.tar.gz"
-echo "Deployed $(git rev-parse HEAD) to http://34.104.224.80:8080/"
+echo "Deployed $(git rev-parse HEAD) to http://35.189.153.229:8080/"

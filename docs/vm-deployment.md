@@ -30,7 +30,10 @@ CI 同时验证两套前端构建和 Linux 部署回滚测试。新入口为 `py
 
 - 主机：`ssh gcp`，`instance-tangrj`，`asia-northeast1-b`。
 - 项目：`gcloud-project-516219`；网络 `default`。
-- 公网入口：`http://34.104.224.80:8080/`（2026-12-09 已放通并验证）。
+- 公网入口：`http://35.189.153.229:8080/`（2026-12-11 验证）。实例使用临时外部 IP，停止/启动后会变化：
+  2026-12-09 14:06 UTC 实例重启后由 `34.104.224.80` 变为现地址。建议在 GCP 将其保留为静态 IP
+  （VM 自带账号没有 Compute 权限，需要用有权限的账号操作）；地址变化后同步更新本文、README 和 `deploy.sh`。
+  SSH 别名 `gcp` 直连同一地址。
 - Nginx：新增 `/etc/nginx/conf.d/suumoviz-vm.conf`，仅监听 8080；不改 80/443 的已有站点。
 - Python API：`127.0.0.1:8766`，不直接对外暴露。
 - 程序：`/opt/suumoviz/current` → 带时间戳的 `releases/`；每个 release 自带 `.venv`，依赖可随代码回滚。
@@ -41,8 +44,8 @@ CI 同时验证两套前端构建和 Linux 部署回滚测试。新入口为 `py
 
 ## 本地构建与发布
 
-日常发布：提交合入 `main` 后，GitHub Pages 按原工作流自动发布。在现有
-`https://34.104.224.80/` 控制台展开 SuumoViz，选择“部署”，版本默认 `main`；也可填已推送的分支、标签或完整提交号。
+日常发布：合入 `main` 不会发布 GitHub Pages；Pages 只随每日任务或手动运行 Pages 工作流发布，代码取自
+`pages-stable`。VM 在现有 `https://35.189.153.229/` 控制台展开 SuumoViz，选择“部署”，版本默认 `main`；也可填已推送的分支、标签或完整提交号。
 可通过 SSH 触发同一流程：
 
 ```bash
@@ -138,7 +141,7 @@ ssh gcp 'sudo systemctl start suumoviz-backup.service'
 
 ## Remote Dashboard 监控接入
 
-2026-12-09 已在现有控制台 `https://34.104.224.80/` 登记 `suumoviz` 项目。
+2026-12-09 已在现有控制台 `https://35.189.153.229/` 登记 `suumoviz` 项目。
 配置片段保存于 `deploy/vm/dashboard-project.json`，合并到 VM 的
 `/etc/remote-dashboard/projects.json` 的 `projects` 数组，保留其他项目配置。
 配置更新前备份，更新后运行 `sudo /usr/local/libexec/remote-dashboard-helper validate`。
