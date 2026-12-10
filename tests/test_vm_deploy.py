@@ -12,6 +12,7 @@ import pytest
 
 pytest.importorskip("fcntl", reason="VM activation uses Linux flock and symlinks")
 SCRIPT = Path(__file__).resolve().parents[1] / "deploy/vm/activate.py"
+RETIRED = ("suumoviz-tokyo-sync.service", "suumoviz-tokyo-sync.timer")
 spec = importlib.util.spec_from_file_location("vm_activate", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -63,12 +64,13 @@ def deployment(tmp_path):
         "suumoviz-api.service",
         "suumoviz-crawl.service",
         "suumoviz-crawl.timer",
-        "suumoviz-tokyo-sync.service",
-        "suumoviz-tokyo-sync.timer",
         "suumoviz-backup.service",
         "suumoviz-backup.timer",
     ):
         write(source / unit, "new unit")
+        write(tmp_path / "etc/systemd/system" / unit, "old unit")
+    # Installed by an earlier release, no longer shipped.
+    for unit in RETIRED:
         write(tmp_path / "etc/systemd/system" / unit, "old unit")
     write(source / "nginx.conf", "new nginx")
     write(source / "deploy.sh", "new deployment wrapper")
@@ -104,6 +106,15 @@ def test_successful_activation_preserves_data_and_other_projects(deployment):
     ]
     assert d.commands.count(("systemctl", "restart", "suumoviz-api.service")) == 1
     assert ("systemctl", "restart", "suumoviz-crawl.service") not in d.commands
+    assert ("systemctl", "disable", "--now", "suumoviz-tokyo-sync.timer") in d.commands
+    assert all(not (d.root / "etc/systemd/system" / unit).exists() for unit in RETIRED)
+    assert d.commands[-1] == (
+        "systemctl",
+        "enable",
+        "--now",
+        "suumoviz-crawl.timer",
+        "suumoviz-backup.timer",
+    )
 
 
 def test_unhealthy_release_restores_code_dependencies_and_configuration(deployment):
@@ -120,6 +131,10 @@ def test_unhealthy_release_restores_code_dependencies_and_configuration(deployme
     projects = json.loads((d.root / "etc/remote-dashboard/projects.json").read_text())["projects"]
     assert projects[-1]["actions"] == []
     assert d.commands.count(("systemctl", "restart", "suumoviz-api.service")) == 2
+    # The retired synchronization comes back exactly as it was.
+    assert all((d.root / "etc/systemd/system" / unit).read_text() == "old unit" for unit in RETIRED)
+    assert ("systemctl", "enable", "suumoviz-tokyo-sync.timer") in d.commands
+    assert ("systemctl", "stop", "suumoviz-tokyo-sync.service") not in d.commands
 
 
 def test_invalid_nginx_config_is_restored_before_switch(deployment):

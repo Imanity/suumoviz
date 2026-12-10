@@ -252,3 +252,64 @@ def test_rejected_page_never_reaches_database(tmp_path, geo):
     error = con.execute("SELECT error FROM tasks WHERE status='error'").fetchone()[0]
     assert error.startswith("quality:")
     con.close()
+
+
+def test_finished_day_is_not_crawled_again(tmp_path, geo):
+    clock = FakeClock()
+    server = FakeSuumo(clock)
+    database = tmp_path / "db.sqlite"
+    con = connect(database)
+    with con:
+        for pref in ("tokyo", "kanagawa"):
+            con.execute("INSERT INTO runs VALUES ('2026-12-09',?,'completed',5,5,'',NULL)", (pref,))
+        con.execute("INSERT INTO runs VALUES ('2026-12-09','chiba','partial',5,4,'',NULL)")
+    con.close()
+
+    def run(prefectures):
+        return crawl(
+            database,
+            prefectures,
+            day=date(2026, 12, 9),
+            fetcher=make_fetcher(server, clock),
+            geocoder=geo,
+            log=lambda *a, **kw: None,
+        )
+
+    retry = run(("tokyo", "kanagawa"))
+    assert retry["status"] == "completed"
+    assert retry["reason"] == "already_completed"
+    assert not server.urls
+    # An unfinished prefecture still reaches the network.
+    run(("tokyo", "chiba"))
+    assert server.urls
+
+
+def test_legacy_import_refuses_a_database_that_crawls_tokyo(tmp_path):
+    from suumoviz.vm.db import import_tokyo
+
+    database = tmp_path / "db.sqlite"
+    con = connect(database)
+    with con:
+        con.execute(
+            "INSERT INTO tasks(date,prefecture,category,area_code,page,url,expected_total) "
+            "VALUES ('2026-12-11','tokyo','used_condo','13101',1,'u',1)"
+        )
+    con.close()
+    with pytest.raises(ValueError, match="refusing"):
+        import_tokyo(database, tmp_path / "data")
+
+
+def test_completed_field_is_not_reported_as_a_change(tmp_path, geo):
+    con = connect(tmp_path / "db.sqlite")
+    with con:
+        upsert(con, listing(geo, built_ym="", category="new_house"), "2026-12-01")
+        upsert(con, listing(geo, built_ym="2026-12", category="new_house"), "2026-12-08")
+        upsert(con, listing(geo, built_ym="2027-01", category="new_house"), "2026-12-15")
+    changes = con.execute(
+        "SELECT date,fields FROM events WHERE kind='attribute_change' ORDER BY date"
+    ).fetchall()
+    assert [tuple(r) for r in changes] == [("2026-12-15", '["built_ym"]')]
+    # The completed value is still kept as a new version.
+    versions = con.execute("SELECT built_ym FROM versions ORDER BY valid_from").fetchall()
+    assert [r[0] for r in versions] == [None, "2026-12", "2027-01"]
+    con.close()

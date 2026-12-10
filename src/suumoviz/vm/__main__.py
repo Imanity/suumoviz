@@ -107,7 +107,7 @@ def main():
     sync = sub.add_parser("sync-tokyo")
     sync.add_argument("--repository", type=Path, required=True)
     daily = sub.add_parser("crawl")
-    daily.add_argument("--prefectures", default="kanagawa,saitama,chiba")
+    daily.add_argument("--prefectures", default="tokyo,kanagawa,saitama,chiba")
     daily.add_argument("--max-pages", type=int)
     api = sub.add_parser("serve")
     api.add_argument("--host", default="127.0.0.1")

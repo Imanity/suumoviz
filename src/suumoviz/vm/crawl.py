@@ -71,6 +71,24 @@ def crawl(
     if state.in_cooldown(now_jst()):
         con.close()
         return {"status": "cooldown", **raw_state}
+    # The timer runs a second time each morning to retry failed pages; a finished day needs
+    # no further requests.
+    finished = con.execute(
+        "SELECT COUNT(*) FROM runs WHERE date=? AND status='completed' AND prefecture IN ("
+        + ",".join("?" for _ in prefectures)
+        + ")",
+        [stamp, *prefectures],
+    ).fetchone()[0]
+    if max_pages is None and finished == len(set(prefectures)):
+        con.close()
+        return {
+            "date": stamp,
+            "status": "completed",
+            "requests": 0,
+            "completed_pages": 0,
+            "failed_pages": 0,
+            "reason": "already_completed",
+        }
     fetcher = fetcher or Fetcher(interval=5, max_requests=500, max_seconds=55 * 60)
     geo = geocoder or RegionalGeocoder.load()
     with con:
