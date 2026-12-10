@@ -1,5 +1,8 @@
 name: Daily crawl
 
+# Crawls Tokyo with the frozen `pages-stable` code and republishes GitHub Pages.
+# Fix Pages through pull requests to `pages-stable`; the next run picks them up.
+# This file must stay on the default branch: scheduled workflows run only there.
 on:
   schedule:
     - cron: "17 18 * * *" # 03:17 JST (UTC+9); avoid :00 when GitHub delays schedules
@@ -19,12 +22,14 @@ concurrency:
 
 jobs:
   crawl:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: write # push to the data branch
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: pages-stable # frozen Pages code; this file only schedules it
 
       - name: Check out the data branch into ./data
         uses: actions/checkout@v4
@@ -38,7 +43,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - run: python -m pip install .
+      - run: python -m pip install . "lxml==6.2.1"
 
       - name: Crawl today's slot and merge
         id: daily

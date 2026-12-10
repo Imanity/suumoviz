@@ -1,7 +1,7 @@
 {
   "id": "suumoviz",
   "name": "SuumoViz",
-  "description": "首都圈房价地图 · 列表页采集、东京同步与 SQLite 备份",
+  "description": "首都圈房价地图 · 四都县列表页采集与 SQLite 备份",
   "owner": "imanity14",
   "sourcePath": "/home/imanity14/Projects/suumoviz",
   "appPath": "/opt/suumoviz/current",
@@ -9,8 +9,6 @@
   "relatedUnits": [
     "suumoviz-crawl.service",
     "suumoviz-crawl.timer",
-    "suumoviz-tokyo-sync.service",
-    "suumoviz-tokyo-sync.timer",
     "suumoviz-backup.service",
     "suumoviz-backup.timer",
     "nginx.service"
@@ -18,5 +16,8 @@
   "healthUrl": "http://127.0.0.1:8080/api/meta",
   "deployScript": "/usr/local/bin/suumoviz-deploy",
   "defaultRef": "main",
-  "actions": ["restart", "deploy"]
+  "actions": [
+    "restart",
+    "deploy"
+  ]
 }

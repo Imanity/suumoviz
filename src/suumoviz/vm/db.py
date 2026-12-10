@@ -190,10 +190,13 @@ def upsert(con: sqlite3.Connection, row: dict, day: str) -> None:
             event(con, day, row, "relisted", old)
         if (old["price_min"], old["price_max"]) != (row["price_min"], row["price_max"]):
             event(con, day, row, "price_change", old)
+        # A value appearing where the field was missing is a completion, not a change. This
+        # matters when the VM took over Tokyo: the legacy data has no completion dates for new
+        # homes, which the VM reads from the same list cards.
         changed = [
             k
             for k in ("area_min", "area_max", "layout", "station", "line", "walk_min", "built_ym")
-            if old[k] != row[k]
+            if old[k] is not None and old[k] != row[k]
         ]
         if changed:
             event(con, day, row, "attribute_change", old, changed)
@@ -253,9 +256,17 @@ def iter_csv(path: Path) -> Iterator[dict]:
 
 
 def import_tokyo(path: Path, data: Path, *, source_commit: str = "") -> dict:
-    """Read-only import of the legacy data branch. No Git push or Pages build is performed."""
+    """Read-only import of the legacy data branch. No Git push or Pages build is performed.
+
+    Only for seeding a database whose Tokyo data has not been crawled by the VM yet: the
+    import replaces Tokyo run records and listing rows, which would corrupt the VM's own
+    history and delisting decisions.
+    """
     geo = RegionalGeocoder.load()
     con = connect(path)
+    if con.execute("SELECT 1 FROM tasks WHERE prefecture='tokyo' LIMIT 1").fetchone():
+        con.close()
+        raise ValueError("Tokyo is crawled by the VM in this database; refusing to import")
     if source_commit and get_meta(con, "tokyo_commit") == source_commit:
         con.close()
         return {"changed": False}

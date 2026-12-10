@@ -1,8 +1,9 @@
 [Unit]
-Description=Daily SuumoViz regional crawl at 03:35 JST
+Description=Daily SuumoViz crawl at 03:35 JST, retrying unfinished pages at 05:35 JST
 
 [Timer]
 OnCalendar=*-*-* 03:35:00 Asia/Tokyo
+OnCalendar=*-*-* 05:35:00 Asia/Tokyo
 Persistent=true
 AccuracySec=30
 Unit=suumoviz-crawl.service

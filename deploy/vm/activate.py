@@ -30,9 +30,12 @@ class Deployment:
         self.units = [
             "suumoviz-api.service",
             "suumoviz-crawl.timer",
-            "suumoviz-tokyo-sync.timer",
             "suumoviz-backup.timer",
         ]
+        # Units of earlier releases: stopped and removed, restored on rollback. The VM now
+        # crawls Tokyo itself, so the copy of the Pages data branch must no longer be imported.
+        self.retired_timers = ["suumoviz-tokyo-sync.timer"]
+        self.retired_files = ["suumoviz-tokyo-sync.timer", "suumoviz-tokyo-sync.service"]
         self.unit_states = {}
 
     def command(self, *args, check=True):
@@ -50,6 +53,11 @@ class Deployment:
         temporary.write_bytes(content)
         temporary.chmod(mode)
         os.replace(temporary, target)
+
+    def remove(self, target):
+        if target.exists():
+            self.write(target, target.read_bytes(), stat.S_IMODE(target.stat().st_mode))
+            target.unlink()
 
     def switch(self, destination):
         temporary = self.current.with_name(".current-next")
@@ -158,7 +166,7 @@ class Deployment:
 
     def activate(self):
         source = self.release / "deploy/vm"
-        for unit in self.units:
+        for unit in [*self.units, *self.retired_timers]:
             self.unit_states[unit] = {
                 op: self.command("systemctl", op, "--quiet", unit, check=False).returncode == 0
                 for op in ("is-active", "is-enabled")
@@ -172,6 +180,12 @@ class Deployment:
             self.root / "usr/local/bin/suumoviz-deploy", (source / "deploy.sh").read_bytes(), 0o755
         )
         self.command("nginx", "-t")
+        # The writer lock is held, so a retired job cannot be running at this point.
+        for unit in self.retired_timers:
+            if (self.root / "etc/systemd/system" / unit).exists():
+                self.command("systemctl", "disable", "--now", unit, check=False)
+        for name in self.retired_files:
+            self.remove(self.root / "etc/systemd/system" / name)
         self.switch(self.release)
         self.switched = True
         self.command("systemctl", "daemon-reload")
@@ -184,6 +198,8 @@ class Deployment:
 
     def rollback(self):
         for unit, state in self.unit_states.items():
+            if unit in self.retired_timers:
+                continue
             if not state["is-active"]:
                 self.command("systemctl", "stop", unit)
             if not state["is-enabled"]:
@@ -199,6 +215,12 @@ class Deployment:
             else:
                 self.write(target, *saved)
         self.command("systemctl", "daemon-reload")
+        for unit in self.retired_timers:
+            state = self.unit_states.get(unit, {})
+            if state.get("is-enabled"):
+                self.command("systemctl", "enable", unit)
+            if state.get("is-active"):
+                self.command("systemctl", "start", unit)
         self.command("nginx", "-t")
         self.command("systemctl", "reload", "nginx")
         if self.switched and self.previous:

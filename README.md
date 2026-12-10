@@ -9,7 +9,11 @@
 页面：<https://imanity.github.io/suumoviz/>
 
 VM 新版：<http://34.104.224.80:8080/>，覆盖东京、神奈川、埼玉、千叶，使用 SQLite 和动态筛选。
-两套源码统一在 `main`：Pages 保留自动发布，VM 在服务控制台手动部署 `main`。
+VM 自己抓取全部四都县，不读取 `data` 分支，Pages 的工作流停摆不影响 VM。
+
+分支：Pages 版的代码冻结在 `pages-stable`，只做必要的修补（向 `pages-stable` 提 PR，下一次每日任务生效）。
+`main` 上的 `daily.yml`、`pages.yml` 只负责调度，运行时检出 `pages-stable` 的代码：GitHub 的定时任务只在默认分支运行，
+Pages 环境也只允许从 `main` 部署。新功能在 `main` 上开发，VM 在服务控制台手动部署 `main`。
 部署、回滚与监控：[docs/vm-deployment.md](docs/vm-deployment.md)。
 
 - 按 7 天轮转，每天只扫约 1/7 的列表页（约 100 页，每 5 秒 1 页），每 7 天覆盖全部房源一次；
