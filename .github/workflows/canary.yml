@@ -10,10 +10,12 @@ permissions:
 
 jobs:
   canary:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: pages-stable # frozen Pages code
 
       - uses: actions/setup-python@v5
         with:
@@ -21,7 +23,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
-      - run: python -m pip install .
+      - run: python -m pip install . "lxml==6.2.1"
 
       - name: Probe SUUMO
         run: >-
