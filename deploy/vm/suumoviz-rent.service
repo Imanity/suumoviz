@@ -1,0 +1,23 @@
+[Unit]
+Description=SuumoViz rental list-only crawl (14-day rotation)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=suumoviz
+Group=suumoviz
+WorkingDirectory=/opt/suumoviz/current
+Environment=PYTHONPATH=/opt/suumoviz/current/src
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/opt/suumoviz/current/.venv/bin/python /opt/suumoviz/current/deploy/vm/check_disk.py
+ExecStart=/usr/bin/flock -w 2700 /var/lib/suumoviz/writer.lock /opt/suumoviz/current/.venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite crawl --market rent --prefectures tokyo,kanagawa,saitama,chiba
+TimeoutStartSec=6900
+Nice=10
+MemoryHigh=220M
+MemoryMax=300M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/suumoviz

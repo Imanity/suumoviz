@@ -1,5 +1,5 @@
 [Unit]
-Description=SuumoViz list-only regional crawl
+Description=SuumoViz for-sale list-only crawl (7-day rotation)
 After=network-online.target
 Wants=network-online.target
 
@@ -11,8 +11,8 @@ WorkingDirectory=/opt/suumoviz/current
 Environment=PYTHONPATH=/opt/suumoviz/current/src
 Environment=PYTHONUNBUFFERED=1
 ExecStartPre=/opt/suumoviz/current/.venv/bin/python /opt/suumoviz/current/deploy/vm/check_disk.py
-ExecStart=/usr/bin/flock -n /var/lib/suumoviz/writer.lock /opt/suumoviz/current/.venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite crawl --prefectures tokyo,kanagawa,saitama,chiba
-TimeoutStartSec=3600
+ExecStart=/usr/bin/flock -w 2700 /var/lib/suumoviz/writer.lock /opt/suumoviz/current/.venv/bin/python -m suumoviz.vm --db /var/lib/suumoviz/suumoviz.sqlite crawl --market buy --prefectures tokyo,kanagawa,saitama,chiba
+TimeoutStartSec=6600
 Nice=10
 MemoryHigh=220M
 MemoryMax=300M

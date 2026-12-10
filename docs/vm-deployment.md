@@ -8,23 +8,26 @@ CI 同时验证两套前端构建和 Linux 部署回滚测试。新入口为 `py
 
 ## 数据与功能
 
-- 东京：2026-12-11 起由 VM 自己抓取。此前的历史从公开 `data` 分支导入；轮转偏移量沿用 Pages 的分配，
-  每页仍在原来那天抓。之后不再读取 `data` 分支，Pages 的工作流停摆或延迟不影响 VM。
-- 东京、神奈川、埼玉、千叶：VM 每天按 7 天轮转抓取列表页；不访问详情页，不下载照片。
-- 东京的买房列表页 Pages 与 VM 各抓一次（约 107 次/天），两者互不依赖。
-- 使用原有 100 条/页规则、全局至少 5 秒请求间隔、robots 检查、403/429/验证码停机及 24/72 小时冷却。
+- 东京、神奈川、埼玉、千叶：VM 自己抓取，不读取 `data` 分支，Pages 的工作流停摆或延迟不影响 VM。
+  只抓列表页，不访问详情页，不下载照片；全局至少 5 秒请求间隔、robots 检查、403/429/验证码停机及 24/72 小时冷却。
+- 买房：四类房屋，100 条/页，7 天轮转，约 284 次请求/天。东京的买房列表页 Pages 与 VM 各抓一次，互不依赖。
+- 租房（2026-12-11 起）：`/chintai/{都县}/sc_…/?pc=50&po1=17`（50 栋/页、按住所排序），14 天轮转，约 310 次请求/天。
+  区市町村页的件数是广告数，页数从列表页的分页读取；没见过的区市町村先抓第 1 页得到页数，第二天起按轮转排期。
+  SUUMO 已把同一房间的多条广告合并成一行；房间以详情链接中的 `jnc_` 编号识别（广告编号 `bc` 会在经纪公司之间轮换，不用）。
+  租金为月租金加管理费、共益费。
 - 任务按日期、地区、类别、市区、页码持久化，成功页不重复抓；每页通过质量检查后在单个事务中更新 SQLite。
-- SQLite WAL 保存房源、字段版本、价格/上下架事件、任务、区域件数和运行状态。字段未变时仅更新最后出现日期。
-- 公网只提供区域聚合，不提供单条房源、原始数据库或写入 API；价格指标至少 3 个样本才显示。
-- 支持地区、市区、房型、总价、建筑/专有面积、土地面积、户型、房龄、步行、线路、车站及近 7 天变动组合筛选。
-- 房源范围的价格与面积使用挂牌下限。缺少某字段时不满足对应筛选。车站为列表中的主要交通信息。
-- 区市町村→町→丁目地图、区域统计、排行、历史曲线、收录/涨跌价/上下架与字段变化分析由查询 API 动态计算。
-- 新区域前 7 天为渐进覆盖的样本，页面显示实际完成天数。变动日期是发现日期，不是市场实际发生日期。
-- 历史走势从所选地区均完成一轮且积累 9 天观测的共同日期开始；首轮期间不把新增地区的样本接到东京旧曲线上。
-- 在售统计按最近 9 天观测推算，与原站口径一致。下架事件仍需至少 15 天未出现且有 13 次成功运行。
-- 东京旧历史的价格可由事件重建，其他字段沿用旧数据中最新可得属性；不伪造历史缺失字段。
-- 字段从缺失变为有值记为补全（保存新版本），不计入字段变化事件。旧数据没有新築的完成年月，
-  VM 从同一列表页读取，切换后第一轮不会因此产生上万条虚假的字段变化。
+- 数据库只保存统计需要的字段：在售集合 `stock` 每套一行（价格/租金、面积、户型、建成年月、所在最细区域、
+  首次/最近出现日期和最近一次调价），不存名称、地址、链接、交通和单条房源的历史；下架 30 天后删除。
+- 每次采集结束重写当天的区域快照 `snapshots`：每个丁目（或定位到的最细区域）一行，内含区域内每套房 13 字节的
+  价格、面积、户型、建成月和变化标记。保留的快照相隔一周，最新一份随每天采集更新。
+- 地图、区域统计、排行和走势在查询时从快照按户型、面积、房龄筛选后计算均值和中位数（中位数不能由分区结果合并）。
+  公网只提供区域聚合，不提供单条房源、原始数据库或写入 API；价格指标至少 3 个样本才显示。
+- 价格与面积使用挂牌下限；只有单一价格且单一面积的房源计入每 m² 单价。户型含多个选项的房源匹配其中任一项。
+  缺少某字段时不满足对应筛选。
+- “近 7 天变化”按房源计：快照日前 7 天内首次出现、调价、重新上架或确认下架的套数。变动日期是发现日期。
+- 在售按一轮加一天内出现过计算（买房 8 天、租房 15 天）。下架需两轮加一天未出现，且期间几乎每天采集成功
+  （买房 15 天/13 次，租房 29 天/27 次）。
+- 走势从所选地区均完成一轮轮转并过宽限期的日期开始；首轮期间不把新增地区的样本接到旧曲线上。
 
 ## 当前 VM
 
@@ -61,7 +64,8 @@ Node 堆限制 320 MiB，控制台任务另受现有 CPU/内存限制。构建�
 随后等待现有数据库写入任务完成（最多 10 分钟），持有写入锁期间更新配置、原子切换 `current`、重启 API 并重载 Nginx。
 主页、JS/CSS 及元数据 API 检查通过才报告成功；失败恢复旧链接、Python 环境和配置，并重启旧 API。
 保留当前与前一个 release，健康发布后清理更早的 release。数据库不替换、不回滚，也不在发布时主动触发采集。
-现有数据库结构变更需另行设计兼容迁移，不应依赖代码回滚来撤销数据库迁移。
+数据库结构变更在安装时由新版本的 `python -m suumoviz.vm migrate` 完成（持有写入锁，先于候选 API 检查），
+并保持上一版本仍能读取；不要依赖代码回滚来撤销数据库迁移。
 
 安装成功会更新固定命令 `/usr/local/bin/suumoviz-deploy`，并在已有 Remote Dashboard 中登记部署入口。
 控制台操作日志保留实际拉取的完整提交号，部署不推送 Git、不调用 Pages 工作流。
@@ -80,12 +84,9 @@ npm run build:vm
 cd ..
 ```
 
-首次安装先取现有 `data` 分支到独立目录，再导入一个关闭连接、checkpoint 后的种子数据库。
-`import-tokyo` 只用于 VM 尚未抓过东京的新库；库中已有 VM 的东京任务时会拒绝导入，避免覆盖 VM 自己的运行记录：
+首次安装可以不带种子库：安装器创建空库，采集逐日填充。也可以附加一份关闭连接、checkpoint 后的一致性备份恢复数据：
 
 ```bash
-git clone --single-branch --branch data --depth 1 https://github.com/Imanity/suumoviz.git tmp/tokyo-data
-python -m suumoviz.vm --db tmp/seed.sqlite import-tokyo --data-dir tmp/tokyo-data
 python tools/package_vm.py --out tmp/suumoviz-vm.tar.gz --seed tmp/seed.sqlite
 ```
 
@@ -120,19 +121,22 @@ gcloud compute firewall-rules create allow-suumoviz-web-8080 --project=gcloud-pr
 | 服务 | 调度 | 内容 |
 |---|---|---|
 | `suumoviz-api` | 开机运行 | 只读聚合 API；历史查询与即时查询隔离，客户端断开即取消 SQL |
-| `suumoviz-crawl.timer` | 每天 03:35 JST，05:35 JST 补跑 | 四都县当天槽位，约 284 次请求/24 分钟（上限 500 次/55 分钟），逐页 checkpoint；补跑只抓未成功的页，当天已全部完成则不发请求 |
+| `suumoviz-crawl.timer` | 每天 03:35 JST，05:35 JST 补跑 | 买房：四都县当天槽位，约 284 次请求/24 分钟（上限 500 次/55 分钟），逐页 checkpoint；补跑只抓未成功的页，当天已全部完成则不发请求 |
+| `suumoviz-rent.timer` | 每天 04:15 JST，06:40 JST 补跑 | 租房：14 天轮转，约 310 次请求/26 分钟（上限 650 次/60 分钟）；首日先抓每个区市町村第 1 页（约 205 页）得到页数 |
 | `suumoviz-backup.timer` | 每天 06:20 JST | SQLite backup API 一致性备份，保留最近两天 |
 
-两个写入任务共用 `flock`，API 使用 WAL 读取事务。备份位于同一 VM，只能应对误操作；需要额外配置异机备份
+三个写入任务共用 `flock`：两个采集等待锁（最多 45 分钟），备份拿不到锁则跳过当天。API 使用 WAL 读取事务。备份位于同一 VM，只能应对误操作；需要额外配置异机备份
 才能覆盖整盘/实例丢失。启动盘已扩到约 20 GB（2026-12-11 剩余约 11 GB），采集前低于 500 MiB 会停止，
 备份也会检查可用空间。定期检查磁盘。
 
 ```bash
 ssh gcp 'systemctl list-timers --all | grep suumoviz'
-ssh gcp 'systemctl status suumoviz-api suumoviz-crawl --no-pager'
+ssh gcp 'systemctl status suumoviz-api suumoviz-crawl suumoviz-rent --no-pager'
 ssh gcp 'sudo journalctl -u suumoviz-crawl -n 20 --no-pager'
+ssh gcp 'sudo journalctl -u suumoviz-rent -n 20 --no-pager'
 ssh gcp 'curl -fsS http://127.0.0.1:8080/api/health'
 ssh gcp 'sudo systemctl start suumoviz-crawl.service'       # 同日续跑，成功页不会重抓
+ssh gcp 'sudo systemctl start suumoviz-rent.service'
 ssh gcp 'sudo systemctl start suumoviz-backup.service'
 ```
 
@@ -148,7 +152,7 @@ ssh gcp 'sudo systemctl start suumoviz-backup.service'
 Dashboard 每 5 秒读取配置，无需重启 Dashboard、SuumoViz 或正在运行的采集任务。
 
 - 主服务为 `suumoviz-api.service`，显示存活状态、重启次数、CPU/内存历史（面板保留 7 天）和日志。
-- 关联采集、SQLite 备份的两组 `.service`/`.timer`，显示最近结果、退出码、定时器调度和各自日志。
+- 关联买房采集、租房采集、SQLite 备份的三组 `.service`/`.timer`，显示最近结果、退出码、定时器调度和各自日志。
 - 关联 `nginx.service`；HTTP 检查使用 `http://127.0.0.1:8080/api/meta`，验证 Nginx、API 和 SQLite 元数据查询链路。
 - 已启用 `restart` 和 `deploy`，部署脚本为 `/usr/local/bin/suumoviz-deploy`，默认版本 `main`；项目 owner 使用现有管理员 `imanity14` 执行构建，业务服务仍以 `suumoviz` 运行。没有为 Dashboard 增加通用 sudo 权限。
 - 面板主图统计 API 服务的资源；采集/备份作为关联任务展示状态和日志，不合计到 API 的资源曲线。
@@ -157,6 +161,22 @@ Dashboard 每 5 秒读取配置，无需重启 Dashboard、SuumoViz 或正在运
 
 发布失败由安装器自动回滚。手动恢复较旧版本时，可在控制台“部署”中填写完整提交号，重新构建并通过同样的健康检查。
 回滚数据前停三个写入任务，使用一致性备份替换数据库，再恢复任务；不要直接复制仍在写入中的 WAL 数据库。
+
+## 精简存储与租房（2026-12-11）
+
+- 发布时 `migrate` 把旧表 `listings`、`versions`、`events` 换算成在售集合和每周快照（11-20、11-27、12-04 及当天），
+  旧表保留，回滚到上一版本仍可运行（但旧表不再更新）。换算结果与旧 API 逐区一致。
+- 确认新版本正常后，停采集、存档并删除旧表（存档为 gzip 压缩的 SQLite，含旧表和运行记录）：
+
+  ```bash
+  ssh gcp 'sudo systemctl stop suumoviz-crawl.timer suumoviz-rent.timer suumoviz-backup.timer'
+  ssh gcp 'sudo -u suumoviz flock /var/lib/suumoviz/writer.lock /opt/suumoviz/current/.venv/bin/python -m suumoviz.vm \
+    --db /var/lib/suumoviz/suumoviz.sqlite drop-legacy --archive /var/lib/suumoviz/archive/legacy-20261211.sqlite.gz'
+  ssh gcp 'sudo systemctl start suumoviz-crawl.timer suumoviz-rent.timer suumoviz-backup.timer'
+  ```
+
+  删除旧表后，回滚到 2026-12-11 以前的版本会得到空的旧表，不要再回滚到那些版本。
+- 去掉的筛选：总价、土地面积、步行、线路、车站、近 7 天变动类型；`import-tokyo`/`sync-tokyo` 命令一并移除。
 
 ## 东京切换（2026-12-11）
 

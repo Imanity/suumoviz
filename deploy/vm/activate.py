@@ -30,6 +30,7 @@ class Deployment:
         self.units = [
             "suumoviz-api.service",
             "suumoviz-crawl.timer",
+            "suumoviz-rent.timer",
             "suumoviz-backup.timer",
         ]
         # Units of earlier releases: stopped and removed, restored on rollback. The VM now
@@ -94,6 +95,26 @@ class Deployment:
                 error = exc
                 time.sleep(1)
         raise RuntimeError(f"Health check failed: {base}") from error
+
+    def migrate(self):
+        """Convert the database for this release. Earlier tables are kept, so the previous
+        release still runs on it after a rollback."""
+        if not self.database.exists():
+            return
+        self.command(
+            "/usr/sbin/runuser",
+            "-u",
+            "suumoviz",
+            "--",
+            "/usr/bin/env",
+            f"PYTHONPATH={self.release / 'src'}",
+            str(self.release / ".venv/bin/python"),
+            "-m",
+            "suumoviz.vm",
+            "--db",
+            str(self.database),
+            "migrate",
+        )
 
     def preflight(self):
         if self.current.exists() and not self.current.is_symlink():
@@ -242,8 +263,9 @@ class Deployment:
                 shutil.rmtree(path)
 
     def run(self):
-        self.preflight()
         with self.writer_lock():
+            self.migrate()
+            self.preflight()
             try:
                 self.activate()
             except Exception:
