@@ -8,7 +8,7 @@
 同步更新。手机上可切换筛选、地图与分析面板。
 页面：<https://imanity.github.io/suumoviz/>
 
-VM 新版：<http://34.104.224.80:8080/>，覆盖东京、神奈川、埼玉、千叶，使用 SQLite 和动态筛选。
+VM 新版：<http://35.189.153.229:8080/>，覆盖东京、神奈川、埼玉、千叶，使用 SQLite 和动态筛选。
 VM 自己抓取全部四都县，不读取 `data` 分支，Pages 的工作流停摆不影响 VM。
 
 分支：Pages 版的代码冻结在 `pages-stable`，只做必要的修补（向 `pages-stable` 提 PR，下一次每日任务生效）。
