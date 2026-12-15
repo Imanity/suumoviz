@@ -139,6 +139,16 @@ def built_months(built_ym: str | None) -> int | None:
     return months(int(match[1]), int(match[2])) if match else None
 
 
+def valid_built(value: int | None) -> int | None:
+    """A construction month from 1900 to ten years ahead; anything else is a listing typo.
+
+    Snapshots store the month as uint16 with 0 for unknown, so 1900-01 (1) is the earliest.
+    """
+    if value is None:
+        return None
+    return value if 1 <= value <= day_months(date.today()) + 120 else None
+
+
 def number(value):
     return None if value in (None, "") else float(value)
 
@@ -177,7 +187,7 @@ def stock_row(
         ),
         "area": area,
         "layouts": layout_mask(layout),
-        "built": built,
+        "built": valid_built(built),
     }
 
 

@@ -58,7 +58,8 @@ def encode(rows, day: str) -> bytes:
     data["price"] = [min(round((r["price"] or 0) / 100), 0xFFFFFFFF) for r in rows]
     data["area"] = [min(r["area"] or 0, 0xFFFFFFFF) for r in rows]
     data["layouts"] = [r["layouts"] for r in rows]
-    data["built"] = [min(r["built"] or 0, 0xFFFF) for r in rows]
+    # An out-of-range month (stored before parsing rejected it) is written as unknown.
+    data["built"] = [b if b and 0 < b <= 0xFFFF else 0 for b in (r["built"] for r in rows)]
     data["flags"] = [flags(r, day) for r in rows]
     return data.tobytes()
 
