@@ -21,13 +21,14 @@ from suumoviz.vm.db import (
     get_meta,
     layout_mask,
     listing_row,
+    months,
     observe,
     purge,
 )
 from suumoviz.vm.markets import MARKETS
 from suumoviz.vm.migrate import drop_legacy, migrate
 from suumoviz.vm.regions import RegionalGeocoder, list_url, parse_city
-from suumoviz.vm.snapshot import snapshot_dates, write_snapshot
+from suumoviz.vm.snapshot import decode, encode, snapshot_dates, write_snapshot
 
 BUY, RENT = MARKETS["buy"], MARKETS["rent"]
 
@@ -453,6 +454,77 @@ def test_rent_crawl_stores_rooms_and_snapshots(tmp_path, geo, monkeypatch):
     assert metadata(con)["markets"]["rent"]["dates"] == ["2026-12-11"]
     assert explore(con, {"category": "used_condo"})["note"]
     con.close()
+
+
+def test_implausible_construction_dates_are_unknown(geo):
+    # 2026-12-16: a Misato used condo listed as built in February 1872 stopped the snapshot.
+    assert listing(geo, built_ym="1872-02")["built"] is None
+    assert listing(geo, built_ym="2100-01")["built"] is None
+    assert listing(geo, built_ym="1900-01")["built"] == 1
+    assert listing(geo, built_ym="2028-03")["built"] == months(2028, 3)  # planned completion
+    # A value stored before parsing rejected it is written as unknown instead of failing.
+    row = {
+        **listing(geo),
+        "built": -334,
+        "first_seen": "2026-12-16",
+        "gone_on": None,
+        "prev_price": None,
+        "price_changed": None,
+        "relisted_on": None,
+    }
+    assert decode(encode([row], "2026-12-16"))["built"].tolist() == [0]
+
+
+def test_failed_snapshot_keeps_the_run_and_the_retry_writes_it(tmp_path, geo, monkeypatch):
+    clock = FakeClock()
+    server = FakeSuumo(clock)
+    city = codec.read_bytes(FIXTURES / "rent_city_kanagawa.html")
+    page = codec.read_bytes(FIXTURES / "rent_list_fujisawa_p1.html")
+    server.override = lambda n, url: (
+        Response(url, 200, city)
+        if "/chintai/kanagawa/city/" in url
+        else Response(url, 200, page)
+        if "/chintai/kanagawa/sc_" in url
+        else None
+    )
+    monkeypatch.setattr("suumoviz.vm.rent.check_rent_page", lambda *args: [])
+    database = tmp_path / "db.sqlite"
+
+    def run():
+        return crawl(
+            database,
+            ("kanagawa",),
+            market="rent",
+            day=date(2026, 12, 11),
+            max_pages=None,
+            fetcher=make_fetcher(server, clock),
+            geocoder=geo,
+            log=lambda *a, **kw: None,
+        )
+
+    def broken(*args):
+        raise OverflowError("bad record")
+
+    monkeypatch.setattr("suumoviz.vm.crawl.write_snapshot", broken)
+    with pytest.raises(OverflowError):
+        run()
+    con = connect(database)
+    assert {r[0] for r in con.execute("SELECT status FROM rent_runs")} == {"completed"}
+    assert get_meta(con, "last_crawl")["rent"]["status"] == "completed"
+    assert not snapshot_dates(con, RENT)
+    con.close()
+
+    monkeypatch.setattr("suumoviz.vm.crawl.write_snapshot", write_snapshot)
+    server.calls.clear()
+    retry = run()
+    assert retry["reason"] == "already_completed"
+    assert retry["snapshot"] == 4
+    assert not server.urls
+    con = connect(database)
+    assert snapshot_dates(con, RENT) == ["2026-12-11"]
+    con.close()
+    # A finished day with its snapshot is left alone.
+    assert "snapshot" not in run()
 
 
 LEGACY = """

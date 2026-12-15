@@ -213,8 +213,7 @@ def crawl(
         [stamp, *prefectures],
     ).fetchone()[0]
     if max_pages is None and finished == len(set(prefectures)):
-        con.close()
-        return {
+        result = {
             "market": market,
             "date": stamp,
             "status": "completed",
@@ -223,6 +222,14 @@ def crawl(
             "failed_pages": 0,
             "reason": "already_completed",
         }
+        try:
+            # A snapshot that failed after the day finished is written by the retry.
+            if not has_snapshot(con, market, stamp):
+                with con:
+                    result["snapshot"] = write_snapshot(con, spec, stamp)
+        finally:
+            con.close()
+        return result
     max_requests, max_seconds = BUDGETS[market]
     fetcher = fetcher or Fetcher(interval=5, max_requests=max_requests, max_seconds=max_seconds)
     geo = geocoder or RegionalGeocoder.load()
@@ -379,13 +386,21 @@ def crawl(
                 crawls = {}  # the single-crawl record of earlier releases
             crawls[market] = result
             set_meta(con, "last_crawl", crawls)
-            if (
-                completed
-                or not con.execute(
-                    "SELECT 1 FROM snapshot_dates WHERE market=? AND date=?", (market, stamp)
-                ).fetchone()
-            ):
-                result["snapshot"] = write_snapshot(con, spec, stamp)
-        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        con.close()
+        # Its own transaction: a failed snapshot must not undo the run records above, or the
+        # retry would plan the finished day again and fail the same way.
+        try:
+            if completed or not has_snapshot(con, market, stamp):
+                with con:
+                    result["snapshot"] = write_snapshot(con, spec, stamp)
+        finally:
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            con.close()
     return result
+
+
+def has_snapshot(con, market: str, day: str) -> bool:
+    return bool(
+        con.execute(
+            "SELECT 1 FROM snapshot_dates WHERE market=? AND date=?", (market, day)
+        ).fetchone()
+    )
